@@ -20,8 +20,8 @@
   --accent-orange: #f97316;
   --accent-green: #16a34a;
   --accent-red: #dc2626;
-  --slot-size: 46px;
-  --slot-height: 54px;
+  --slot-size: 40px;
+  --slot-height: 46px;
 }
 
 html,
@@ -135,10 +135,11 @@ body {
 }
 
 .page.game-page {
+  position: relative;
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
-  padding: 12px 14px 14px;
+  padding: 10px 12px 12px;
   gap: 0;
   overflow: hidden;
 }
@@ -461,10 +462,10 @@ body {
    GAME PAGE: 3-TIER FRAMEWORK (Matches Reference Images)
    ========================================================= */
 
-/* Tier 1: Game Stage Viewport */
+/* Tier 1: Game Stage Viewport (Larger Dominant Battlefield) */
 .stage-viewport {
-  flex: 1 1 56%;
-  min-height: 210px;
+  flex: 1 1 auto;
+  min-height: 220px;
   position: relative;
   border: 3px solid var(--border-dark);
   border-radius: 16px 16px 0 0;
@@ -679,7 +680,7 @@ body {
 /* Tier 2: Dark Green Divider Bar */
 .practice-divider {
   flex: 0 0 auto;
-  height: 36px;
+  height: 32px;
   padding: 0 14px;
   background: var(--bg-divider);
   border-left: 3px solid var(--border-dark);
@@ -688,7 +689,7 @@ body {
   align-items: center;
   justify-content: space-between;
   color: #ecfdf5;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 700;
 }
 
@@ -705,7 +706,7 @@ body {
   background: rgba(255, 255, 255, 0.14);
   color: #fef08a;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 800;
 }
 
@@ -720,20 +721,20 @@ body {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-/* Tier 3: Bottom Practice Panel */
+/* Tier 3: Compact Bottom Practice Panel */
 .practice-panel {
   flex: 0 0 auto;
-  min-height: 225px;
+  min-height: 152px;
   background: var(--bg-practice);
   border: 3px solid var(--border-dark);
   border-top: none;
   border-radius: 0 0 16px 16px;
-  padding: 16px 18px 14px;
+  padding: 10px 16px 9px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 8px;
   position: relative;
 }
 
@@ -743,7 +744,7 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 54px;
+  min-height: 38px;
   width: 100%;
 }
 
@@ -752,18 +753,18 @@ body {
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   max-width: 100%;
 }
 
 .question-text {
-  font-size: clamp(1.3rem, 2.8vw, 2rem);
+  font-size: clamp(1.15rem, 2.3vw, 1.55rem);
   font-weight: 800;
   color: var(--ink);
   letter-spacing: 0.01em;
   text-align: center;
-  line-height: 1.25;
-  padding: 2px 8px;
+  line-height: 1.2;
+  padding: 1px 6px;
   border-radius: 8px;
   transition: opacity 0.15s ease;
 }
@@ -779,13 +780,13 @@ body {
 .inline-speaker-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 11px;
+  gap: 4px;
+  padding: 4px 9px;
   border-radius: 999px;
   border: 2px solid var(--border-dark);
   background: #fef3c7;
   color: var(--ink);
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   font-weight: 800;
   cursor: pointer;
   box-shadow: 0 2px 0 var(--border-dark);
@@ -803,8 +804,8 @@ body {
 }
 
 .speaker-btn {
-  width: 60px;
-  height: 60px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
   border: 2.5px solid var(--border-dark);
   background: #fef3c7;
@@ -813,7 +814,7 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 4px 0 var(--border-dark);
+  box-shadow: 0 3px 0 var(--border-dark);
   transition: transform 0.12s ease, background-color 0.12s ease;
 }
 
@@ -835,7 +836,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   position: relative;
 }
 
@@ -854,12 +855,12 @@ body {
 
 .roller-viewport {
   width: 100%;
-  height: 76px;
+  height: 60px;
   position: relative;
   overflow: hidden;
   display: flex;
   align-items: center;
-  border-radius: 14px;
+  border-radius: 12px;
   background: #efeae0;
   border: 2px solid var(--border-soft);
   cursor: text;
@@ -873,10 +874,10 @@ body {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: calc(var(--slot-size) + 12px);
-  height: calc(var(--slot-height) + 10px);
+  width: calc(var(--slot-size) + 10px);
+  height: calc(var(--slot-height) + 8px);
   transform: translate(-50%, -50%);
-  border-radius: 14px;
+  border-radius: 12px;
   border: 2px dashed rgba(24, 24, 27, 0.22);
   background: rgba(250, 204, 21, 0.16);
   pointer-events: none;
@@ -887,7 +888,7 @@ body {
   display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   will-change: transform;
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   position: relative;
@@ -897,46 +898,51 @@ body {
 
 .word-spacer {
   flex: 0 0 auto;
-  width: 24px;
+  width: 20px;
   height: var(--slot-height);
   display: flex;
   align-items: center;
   justify-content: center;
   color: #a8a29e;
   font-weight: 900;
-  font-size: 1.2rem;
+  font-size: 1.1rem;
 }
 
 .char-slot {
   flex: 0 0 auto;
   width: var(--slot-size);
   height: var(--slot-height);
-  border-radius: 11px;
+  border-radius: 10px;
   border: 2px solid #d6d0c0;
   background: #ffffff;
   box-shadow: 0 3px 0 #d6d0c0;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.65rem;
+  font-size: 1.45rem;
   font-weight: 800;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Courier New", monospace;
   color: var(--ink);
+  position: relative;
   transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+.char-slot.tutorial-ghost {
+  color: rgba(24, 24, 27, 0.28);
 }
 
 .char-slot.active {
   border-color: var(--border-dark);
   background: #fffbeb;
-  box-shadow: 0 4px 0 var(--border-dark);
-  transform: scale(1.08);
+  box-shadow: 0 3px 0 var(--border-dark);
+  transform: scale(1.06);
 }
 
 .char-slot.active::after {
   content: "";
   position: absolute;
-  bottom: 7px;
-  width: 16px;
+  bottom: 5px;
+  width: 14px;
   height: 3px;
   border-radius: 2px;
   background: var(--border-dark);
@@ -975,10 +981,11 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   color: var(--ink-muted);
   font-weight: 700;
   padding: 0 4px;
+  line-height: 1.2;
 }
 
 .typing-progress {
@@ -1004,26 +1011,27 @@ body {
 }
 
 /* =========================================================
-   MODE 4: AUDIO SELECTION CARDS
+   MODE 4: COMPACT AUDIO SELECTION CARDS
    ========================================================= */
 .choices-area {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  max-width: 680px;
+  max-width: 660px;
 }
 
 .choice-card {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  gap: 10px;
-  padding: 12px 10px;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
   background: #ffffff;
   border: 2.5px solid var(--border-dark);
-  border-radius: 14px;
-  box-shadow: 0 4px 0 var(--border-dark);
+  border-radius: 12px;
+  box-shadow: 0 3px 0 var(--border-dark);
   transition: transform 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
 }
 
@@ -1031,22 +1039,29 @@ body {
   transform: translateY(-2px);
 }
 
+.choice-card.tutorial-target {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  box-shadow: 0 3px 0 #f59e0b, 0 0 0 3px rgba(250, 204, 21, 0.45);
+}
+
 .choice-card.correct {
   border-color: var(--accent-green);
   background-color: #dcfce7;
-  box-shadow: 0 4px 0 var(--accent-green);
+  box-shadow: 0 3px 0 var(--accent-green);
 }
 
 .choice-card.wrong {
   border-color: var(--accent-red);
   background-color: #fee2e2;
-  box-shadow: 0 4px 0 var(--accent-red);
+  box-shadow: 0 3px 0 var(--accent-red);
   animation: shake 0.24s ease;
 }
 
 .play-choice-btn {
-  width: 48px;
-  height: 48px;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
   border-radius: 50%;
   border: 2px solid var(--border-dark);
   background: #fef3c7;
@@ -1068,13 +1083,13 @@ body {
 }
 
 .select-choice-btn {
-  width: 100%;
+  flex: 1 1 auto;
   padding: 7px 0;
-  border-radius: 9px;
+  border-radius: 8px;
   border: 2px solid var(--border-dark);
   background: #f9f6ee;
   color: var(--ink);
-  font-size: 0.96rem;
+  font-size: 0.92rem;
   font-weight: 800;
   cursor: pointer;
   transition: background-color 0.12s ease, color 0.12s ease;
@@ -1083,6 +1098,147 @@ body {
 .select-choice-btn:hover {
   background: var(--ink);
   color: #ffffff;
+}
+
+/* =========================================================
+   INTERACTIVE SPOTLIGHT TUTORIAL ("外暗内亮")
+   ========================================================= */
+.tutorial-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.tutorial-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  background: transparent;
+}
+
+.tutorial-overlay.interactive-step .tutorial-backdrop {
+  pointer-events: none;
+}
+
+.tutorial-spotlight {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 120px;
+  height: 60px;
+  border-radius: 16px;
+  border: 3px solid #facc15;
+  box-shadow:
+    0 0 0 9999px rgba(7, 16, 12, 0.78),
+    0 0 0 7px rgba(250, 204, 21, 0.3),
+    inset 0 0 18px rgba(250, 204, 21, 0.16);
+  transition:
+    left 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    top 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.34s ease;
+  pointer-events: none;
+  animation: spotlightPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes spotlightPulse {
+  0%, 100% {
+    border-color: #facc15;
+  }
+  50% {
+    border-color: #fef08a;
+  }
+}
+
+.tutorial-card {
+  position: absolute;
+  width: min(360px, calc(100% - 28px));
+  background: var(--bg-practice);
+  border: 3px solid var(--border-dark);
+  border-radius: 16px;
+  padding: 14px 16px;
+  box-shadow: 0 8px 0 rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: top 0.3s cubic-bezier(0.22, 1, 0.36, 1), left 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 32;
+}
+
+.tutorial-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tutorial-step-badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #1d4433;
+  color: #fef08a;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.tutorial-skip-btn {
+  background: transparent;
+  border: none;
+  color: var(--ink-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.tutorial-skip-btn:hover {
+  color: var(--ink);
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.tutorial-title {
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.tutorial-desc {
+  font-size: 0.86rem;
+  line-height: 1.48;
+  color: #334155;
+  font-weight: 600;
+}
+
+.tutorial-desc strong {
+  color: #b45309;
+  font-weight: 900;
+}
+
+.tutorial-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.tutorial-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: #fef3c7;
+  border: 2px solid #f59e0b;
+  color: #92400e;
+  font-size: 0.8rem;
+  font-weight: 800;
 }
 
 /* =========================================================
@@ -1102,8 +1258,8 @@ body {
 
 @media (max-width: 640px) {
   :root {
-    --slot-size: 40px;
-    --slot-height: 48px;
+    --slot-size: 36px;
+    --slot-height: 42px;
   }
 
   #app {
@@ -1148,18 +1304,18 @@ body {
   }
 
   .practice-panel {
-    min-height: 195px;
-    padding: 12px 10px 10px;
-    gap: 10px;
+    min-height: 138px;
+    padding: 8px 10px 8px;
+    gap: 6px;
     border-radius: 0 0 14px 14px;
   }
 
   .roller-viewport {
-    height: 66px;
+    height: 54px;
   }
 
   .char-slot {
-    font-size: 1.4rem;
+    font-size: 1.25rem;
   }
 
   .choices-area {

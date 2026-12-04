@@ -110,7 +110,8 @@
 
           <div class="settings-actions">
             <button id="btn-resume-from-settings" class="primary-btn small-btn hidden">返回战场</button>
-            <button id="btn-home" class="secondary-btn">Main Menu</button>
+            <button id="btn-replay-tutorial" class="secondary-btn small-btn">重看新手教程</button>
+            <button id="btn-home" class="secondary-btn small-btn">Main Menu</button>
           </div>
         </div>
       </section>
@@ -138,59 +139,13 @@
 
           <!-- High-DPI Survivor.io Battlefield Canvas -->
           <canvas id="survivor-canvas"></canvas>
-
-          <!-- Pause Overlay -->
-          <div id="overlay-pause" class="stage-overlay hidden">
-            <div class="overlay-card">
-              <div class="overlay-title">战斗暂停</div>
-              <p class="overlay-desc">尸潮已冻结，深呼吸准备好继续作战</p>
-              <div class="overlay-actions">
-                <button id="btn-resume" class="primary-btn small-btn">继续战斗</button>
-                <button id="btn-pause-restart" class="secondary-btn small-btn">重新开始</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Game Over Settlement Overlay -->
-          <div id="overlay-gameover" class="stage-overlay hidden">
-            <div class="overlay-card gameover-card">
-              <div class="overlay-badge-danger">防线失守</div>
-              <div class="overlay-title">本轮特训结算</div>
-              <div class="stats-row">
-                <div class="stat-box">
-                  <span class="stat-label">击杀僵尸</span>
-                  <strong id="stat-kills" class="stat-val">0</strong>
-                </div>
-                <div class="stat-box">
-                  <span class="stat-label">到达波次</span>
-                  <strong id="stat-wave" class="stat-val">1</strong>
-                </div>
-                <div class="stat-box">
-                  <span class="stat-label">最高连击</span>
-                  <strong id="stat-streak" class="stat-val">0</strong>
-                </div>
-                <div class="stat-box">
-                  <span class="stat-label">最终得分</span>
-                  <strong id="stat-score" class="stat-val">0</strong>
-                </div>
-              </div>
-              <div id="missed-words-box" class="missed-words-box hidden">
-                <div class="missed-title">失误词回顾（点击可重听发音）</div>
-                <div id="missed-words-list" class="missed-words-list"></div>
-              </div>
-              <div class="overlay-actions">
-                <button id="btn-retry" class="primary-btn small-btn">再来一局</button>
-                <button id="btn-switch-mode" class="secondary-btn small-btn">切换模式</button>
-              </div>
-            </div>
-          </div>
         </div>
 
         <!-- Tier 2: Dark Green Status Divider Bar -->
         <div class="practice-divider">
           <div class="divider-left">
             <span id="divider-mode-label">我的练习 · 译文+朗读</span>
-            <span id="divider-level-badge" class="level-chip">Lv.1</span>
+            <span id="divider-level-badge" class="level-chip">Lv.1 · 短词热身</span>
           </div>
           <div class="divider-right">
             <span id="divider-streak" class="streak-chip">🔥 0 连击</span>
@@ -198,14 +153,14 @@
           </div>
         </div>
 
-        <!-- Tier 3: Bottom Player Practice Panel (Preserves All 4 Existing Modes) -->
-        <div class="practice-panel">
+        <!-- Tier 3: Compact Bottom Player Practice Panel (Preserves All 4 Existing Modes) -->
+        <div id="practice-panel" class="practice-panel">
           <!-- Question Display (Translation or Speaker Icon) -->
           <div id="question-area" class="question-area">
             <div class="question-row">
               <div id="question-text" class="question-text hidden"></div>
               <button id="btn-inline-replay" class="inline-speaker-pill hidden" aria-label="Replay Audio" title="重播发音 (Tab)">
-                <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round">
                   <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                   <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                 </svg>
@@ -213,7 +168,7 @@
               </button>
             </div>
             <button id="btn-replay-audio" class="speaker-btn hidden" aria-label="Replay Audio" title="点击或按 Tab 重播">
-              <svg viewBox="0 0 24 24" width="32" height="32" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <svg viewBox="0 0 24 24" width="26" height="26" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
                 <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                 <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
               </svg>
@@ -247,7 +202,7 @@
           <div id="choices-area" class="choices-area hidden">
             <div class="choice-card" data-index="0">
               <button class="play-choice-btn" aria-label="Play Option 1">
-                <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
                   <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                   <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                 </svg>
@@ -256,7 +211,7 @@
             </div>
             <div class="choice-card" data-index="1">
               <button class="play-choice-btn" aria-label="Play Option 2">
-                <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
                   <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                   <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                 </svg>
@@ -265,7 +220,7 @@
             </div>
             <div class="choice-card" data-index="2">
               <button class="play-choice-btn" aria-label="Play Option 3">
-                <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
                   <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                   <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                 </svg>
@@ -274,12 +229,75 @@
             </div>
             <div class="choice-card" data-index="3">
               <button class="play-choice-btn" aria-label="Play Option 4">
-                <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
                   <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                   <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                 </svg>
               </button>
               <button class="select-choice-btn">4</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pause Overlay (covers full game page so never clipped) -->
+        <div id="overlay-pause" class="stage-overlay hidden">
+          <div class="overlay-card">
+            <div class="overlay-title">战斗暂停</div>
+            <p class="overlay-desc">尸潮已冻结，深呼吸准备好继续作战</p>
+            <div class="overlay-actions">
+              <button id="btn-resume" class="primary-btn small-btn">继续战斗</button>
+              <button id="btn-pause-restart" class="secondary-btn small-btn">重新开始</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Game Over Settlement Overlay (covers full game page, zero scroll clipping) -->
+        <div id="overlay-gameover" class="stage-overlay hidden">
+          <div class="overlay-card gameover-card">
+            <div class="overlay-badge-danger">防线失守</div>
+            <div class="overlay-title">本轮特训结算</div>
+            <div class="stats-row">
+              <div class="stat-box">
+                <span class="stat-label">击杀僵尸</span>
+                <strong id="stat-kills" class="stat-val">0</strong>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">到达波次</span>
+                <strong id="stat-wave" class="stat-val">1</strong>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">最高连击</span>
+                <strong id="stat-streak" class="stat-val">0</strong>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">最终得分</span>
+                <strong id="stat-score" class="stat-val">0</strong>
+              </div>
+            </div>
+            <div id="missed-words-box" class="missed-words-box hidden">
+              <div class="missed-title">失误词回顾（点击可重听发音）</div>
+              <div id="missed-words-list" class="missed-words-list"></div>
+            </div>
+            <div class="overlay-actions">
+              <button id="btn-retry" class="primary-btn small-btn">再来一局</button>
+              <button id="btn-switch-mode" class="secondary-btn small-btn">切换模式</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive Spotlight Onboarding Tutorial Overlay ("外暗内亮") -->
+        <div id="tutorial-overlay" class="tutorial-overlay hidden" aria-live="polite">
+          <div id="tutorial-backdrop" class="tutorial-backdrop"></div>
+          <div id="tutorial-spotlight" class="tutorial-spotlight"></div>
+          <div id="tutorial-card" class="tutorial-card">
+            <div class="tutorial-card-top">
+              <span id="tutorial-step-badge" class="tutorial-step-badge">新手教程 1 / 4</span>
+              <button id="btn-tutorial-skip" class="tutorial-skip-btn" type="button">跳过</button>
+            </div>
+            <h3 id="tutorial-title" class="tutorial-title">守护你的生命值</h3>
+            <p id="tutorial-desc" class="tutorial-desc"></p>
+            <div id="tutorial-action-row" class="tutorial-action-row">
+              <button id="btn-tutorial-next" class="primary-btn small-btn" type="button">下一步 →</button>
             </div>
           </div>
         </div>

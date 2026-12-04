@@ -1,16 +1,39 @@
-// Built-in fallback seed words for instant 0ms startup before chunk #1 finishes loading
-const SEED_WORDS = [
+// Built-in short starter words (<= 5 letters) for gentle 0ms ramp-up & tutorial
+const STARTER_SHORT_WORDS = [
+  { zh: "猫", en: "cat" },
+  { zh: "狗", en: "dog" },
+  { zh: "太阳", en: "sun" },
+  { zh: "杯子", en: "cup" },
+  { zh: "书", en: "book" },
+  { zh: "鱼", en: "fish" },
+  { zh: "树", en: "tree" },
+  { zh: "星星", en: "star" },
+  { zh: "蛋糕", en: "cake" },
+  { zh: "手", en: "hand" },
+  { zh: "牛奶", en: "milk" },
+  { zh: "鸟", en: "bird" },
+  { zh: "雨", en: "rain" },
+  { zh: "门", en: "door" },
+  { zh: "蓝色", en: "blue" },
+  { zh: "好", en: "good" },
+  { zh: "快", en: "fast" },
+  { zh: "跳", en: "jump" },
+  { zh: "玩", en: "play" },
+  { zh: "时间", en: "time" },
+  { zh: "月亮", en: "moon" },
+  { zh: "风", en: "wind" },
+  { zh: "火", en: "fire" },
+  { zh: "英雄", en: "hero" },
+  { zh: "黄金", en: "gold" },
   { zh: "苹果", en: "apple" },
-  { zh: "知识就是力量", en: "knowledge is power" },
-  { zh: "熟能生巧", en: "practice makes perfect" },
-  { zh: "早安", en: "good morning" },
-  { zh: "永不放弃", en: "never give up" },
-  { zh: "时间飞逝", en: "time flies" },
-  { zh: "保持冷静", en: "keep calm" },
-  { zh: "旅途愉快", en: "have a safe trip" },
-  { zh: "图书馆", en: "library" },
-  { zh: "相信你自己", en: "believe in yourself" }
+  { zh: "水", en: "water" },
+  { zh: "音乐", en: "music" },
+  { zh: "开心", en: "happy" },
+  { zh: "绿色", en: "green" }
 ];
+
+const TUTORIAL_WORD = { zh: "猫", en: "cat" };
+const TUTORIAL_STORAGE_KEY = "word_survivor_tutorial_done";
 
 const TOTAL_CHUNKS = 20;
 const QUESTIONS_PER_DIFFICULTY_STEP = 10;
@@ -30,11 +53,11 @@ const state = {
   selectedHero: "goggles",
   currentChunkId: 1, // 1 (easiest/most frequent) -> 20 (hardest)
   questionsAnsweredInChunk: 0,
+  totalAnsweredInRun: 0, // Drives smooth word-length ramp-up (<=4 -> <=5 -> 5-6 -> 6-8 -> full)
+  usedWordsInRun: new Set(),
   loadedChunks: {}, // chunkId -> Array of {en, zh}
   loadingChunks: {}, // chunkId -> Promise
-  activePool: [...SEED_WORDS],
-  currentQuestionIndex: 0,
-  shuffledQuestions: [],
+  activePool: [...STARTER_SHORT_WORDS],
   currentQuestion: null,
   targetText: "",
   typedChars: [],
@@ -48,7 +71,10 @@ const state = {
   hadMistakeOnCurrent: false,
   missedWords: [],
   isPaused: false,
-  isGameOver: false
+  isGameOver: false,
+  // Tutorial State
+  tutorialActive: false,
+  tutorialStep: 0
 };
 
 // Restore saved hero choice if available
@@ -59,6 +85,20 @@ try {
   }
 } catch (_) {
   // Ignore storage restrictions under strict file:// contexts
+}
+
+function hasCompletedTutorial() {
+  try {
+    return localStorage.getItem(TUTORIAL_STORAGE_KEY) === "1";
+  } catch (_) {
+    return false;
+  }
+}
+
+function markTutorialCompleted() {
+  try {
+    localStorage.setItem(TUTORIAL_STORAGE_KEY, "1");
+  } catch (_) {}
 }
 
 // Global callback for local file:// script-tag chunk loading (avoids CORS issues)
@@ -85,14 +125,14 @@ function loadWordChunk(chunkId) {
     script.src = `data/words_${padded}.js`;
     script.async = true;
     script.onload = () => {
-      const loaded = state.loadedChunks[id] || SEED_WORDS;
+      const loaded = state.loadedChunks[id] || STARTER_SHORT_WORDS;
       if (id === state.currentChunkId) {
         activateChunkPool(id);
       }
       resolve(loaded);
     };
     script.onerror = () => {
-      resolve(SEED_WORDS);
+      resolve(STARTER_SHORT_WORDS);
     };
     document.head.appendChild(script);
   });
@@ -105,8 +145,6 @@ function activateChunkPool(chunkId) {
   const chunkData = state.loadedChunks[chunkId];
   if (!chunkData || chunkData.length === 0) return;
   state.activePool = chunkData;
-  state.shuffledQuestions = shuffleArray(state.activePool);
-  state.currentQuestionIndex = 0;
 }
 
 // Preload Chunk #1 (top 5,000 core vocabulary) immediately in background
@@ -129,6 +167,63 @@ window.DictationGame = {
     return Object.values(state.loadedChunks).reduce((acc, arr) => acc + arr.length, 0);
   }
 };
+
+// =========================================================================
+// Smooth Word-Length Progression (<=4 -> <=5 -> 5-6 -> 6-8 -> Full)
+// =========================================================================
+function getLetterLength(en) {
+  return (en || "").replace(/[^a-zA-Z]/g, "").length;
+}
+
+function getWordLengthTier(answeredCount) {
+  if (answeredCount < 5) {
+    return { min: 2, max: 4, label: "短词热身" };
+  }
+  if (answeredCount < 12) {
+    return { min: 3, max: 5, label: "5字入门" };
+  }
+  if (answeredCount < 20) {
+    return { min: 5, max: 6, label: "中等词汇" };
+  }
+  if (answeredCount < 30) {
+    return { min: 6, max: 8, label: "长词进阶" };
+  }
+  return { min: 3, max: 99, label: "完整词库" };
+}
+
+function pickProgressiveQuestion() {
+  const tier = getWordLengthTier(state.totalAnsweredInRun);
+
+  // Combine loaded chunk with curated short starter words for early tiers so words are super approachable
+  const sourcePool =
+    tier.max <= 5
+      ? [...STARTER_SHORT_WORDS, ...state.activePool]
+      : state.activePool;
+
+  // Filter candidates matching target letter length and not yet used in this run
+  let candidates = sourcePool.filter((item) => {
+    const len = getLetterLength(item.en);
+    return len >= tier.min && len <= tier.max && !state.usedWordsInRun.has(item.en.toLowerCase());
+  });
+
+  // Fallback 1: allow slightly wider length if exhausted
+  if (candidates.length === 0) {
+    candidates = sourcePool.filter((item) => {
+      const len = getLetterLength(item.en);
+      return len <= Math.max(tier.max + 2, 6) && !state.usedWordsInRun.has(item.en.toLowerCase());
+    });
+  }
+
+  // Fallback 2: reset used history if pool exhausted
+  if (candidates.length === 0) {
+    state.usedWordsInRun.clear();
+    candidates = sourcePool;
+  }
+
+  const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+  state.usedWordsInRun.add(chosen.en.toLowerCase());
+  return chosen;
+}
 
 // =========================================================================
 // Web Audio API Synthesized Sound Effects (Mechanical Keys + Combat SFX)
@@ -240,7 +335,6 @@ function playGunshotAndSuccessSound(isCrit = false) {
 
   const now = audioCtx.currentTime;
 
-  // Blaster punch
   const shotOsc = audioCtx.createOscillator();
   const shotGain = audioCtx.createGain();
   shotOsc.type = "triangle";
@@ -255,7 +349,6 @@ function playGunshotAndSuccessSound(isCrit = false) {
   shotOsc.start(now);
   shotOsc.stop(now + 0.11);
 
-  // Crisp completion chime
   const chime = audioCtx.createOscillator();
   const chimeGain = audioCtx.createGain();
   chime.type = "sine";
@@ -314,6 +407,7 @@ const pages = {
   "page-game": document.getElementById("page-game")
 };
 
+const pageGameEl = document.getElementById("page-game");
 const btnBack = document.getElementById("btn-back");
 const btnPause = document.getElementById("btn-pause");
 const iconPause = document.getElementById("icon-pause");
@@ -322,6 +416,7 @@ const btnSettings = document.getElementById("btn-settings");
 const btnStart = document.getElementById("btn-start");
 const btnHome = document.getElementById("btn-home");
 const btnResumeFromSettings = document.getElementById("btn-resume-from-settings");
+const btnReplayTutorial = document.getElementById("btn-replay-tutorial");
 const volumeSlider = document.getElementById("volume-slider");
 const volumeValueEl = document.getElementById("volume-value");
 const modeButtons = document.querySelectorAll(".mode-btn");
@@ -354,7 +449,18 @@ const statScore = document.getElementById("stat-score");
 const missedWordsBox = document.getElementById("missed-words-box");
 const missedWordsList = document.getElementById("missed-words-list");
 
+// Tutorial Overlay Elements
+const tutorialOverlay = document.getElementById("tutorial-overlay");
+const tutorialSpotlight = document.getElementById("tutorial-spotlight");
+const tutorialCard = document.getElementById("tutorial-card");
+const tutorialStepBadge = document.getElementById("tutorial-step-badge");
+const tutorialTitle = document.getElementById("tutorial-title");
+const tutorialDesc = document.getElementById("tutorial-desc");
+const tutorialActionRow = document.getElementById("tutorial-action-row");
+const btnTutorialSkip = document.getElementById("btn-tutorial-skip");
+
 // Practice Panel Elements
+const practicePanel = document.getElementById("practice-panel");
 const questionTextEl = document.getElementById("question-text");
 const btnInlineReplay = document.getElementById("btn-inline-replay");
 const btnReplayAudio = document.getElementById("btn-replay-audio");
@@ -396,7 +502,6 @@ function buildHeroPickers() {
       btn.appendChild(label);
       grid.appendChild(btn);
 
-      // Draw static crisp avatar
       window.SurvivorEngine.drawHeroPortrait(miniCanvas, hero.id, 0, false);
 
       btn.addEventListener("click", () => {
@@ -460,12 +565,215 @@ window.SurvivorEngine.init(survivorCanvas, {
 window.SurvivorEngine.setHero(state.selectedHero);
 
 // =========================================================================
-// Page Navigation & Auto-Pause Management
+// Interactive Spotlight Onboarding Tutorial ("外暗内亮" + 手把手教)
 // =========================================================================
-function isGameSessionActive() {
-  return state.history.includes("page-game") && !state.isGameOver;
+function positionSpotlightBox(rect, borderRadius = 16, cardPlacement = "below") {
+  const pageRect = pageGameEl.getBoundingClientRect();
+  if (pageRect.width < 10 || pageRect.height < 10) return;
+
+  const left = Math.max(4, rect.left);
+  const top = Math.max(4, rect.top);
+  const width = Math.min(pageRect.width - left - 4, rect.width);
+  const height = Math.min(pageRect.height - top - 4, rect.height);
+
+  tutorialSpotlight.style.left = `${Math.round(left)}px`;
+  tutorialSpotlight.style.top = `${Math.round(top)}px`;
+  tutorialSpotlight.style.width = `${Math.round(width)}px`;
+  tutorialSpotlight.style.height = `${Math.round(height)}px`;
+  tutorialSpotlight.style.borderRadius = `${borderRadius}px`;
+
+  // Smartly place the tooltip card so it never covers the highlighted spotlight
+  const cardW = Math.min(360, pageRect.width - 24);
+  const cardH = tutorialCard.offsetHeight || 156;
+  let cardLeft = left + width / 2 - cardW / 2;
+  cardLeft = Math.max(12, Math.min(pageRect.width - cardW - 12, cardLeft));
+
+  let cardTop;
+  if (cardPlacement === "above") {
+    cardTop = Math.max(12, top - cardH - 14);
+  } else if (cardPlacement === "left-of") {
+    cardLeft = Math.max(12, left - cardW - 16);
+    cardTop = Math.max(14, Math.min(pageRect.height - cardH - 14, top + height / 2 - cardH / 2));
+    // Fallback below if screen is narrow (mobile)
+    if (left < cardW + 24) {
+      cardLeft = Math.max(12, Math.min(pageRect.width - cardW - 12, (pageRect.width - cardW) / 2));
+      cardTop = Math.min(pageRect.height - cardH - 14, top + height + 14);
+    }
+  } else {
+    // "below"
+    cardTop = top + height + 14;
+    if (cardTop + cardH > pageRect.height - 12) {
+      cardTop = Math.max(12, top - cardH - 14);
+    }
+  }
+
+  tutorialCard.style.left = `${Math.round(cardLeft)}px`;
+  tutorialCard.style.top = `${Math.round(cardTop)}px`;
 }
 
+function getElementRectInGamePage(el, padX = 8, padY = 6) {
+  const pageRect = pageGameEl.getBoundingClientRect();
+  const r = el.getBoundingClientRect();
+  return {
+    left: r.left - pageRect.left - padX,
+    top: r.top - pageRect.top - padY,
+    width: r.width + padX * 2,
+    height: r.height + padY * 2
+  };
+}
+
+function getCanvasRegionRectInGamePage(kind, extraPad = 0) {
+  const pageRect = pageGameEl.getBoundingClientRect();
+  const canvasRect = survivorCanvas.getBoundingClientRect();
+  const box = window.SurvivorEngine.getCanvasSpotlightBox(kind);
+  return {
+    left: canvasRect.left - pageRect.left + box.x - extraPad,
+    top: canvasRect.top - pageRect.top + box.y - extraPad,
+    width: box.width + extraPad * 2,
+    height: box.height + extraPad * 2
+  };
+}
+
+function startTutorial() {
+  state.tutorialActive = true;
+  state.tutorialStep = 0;
+  tutorialOverlay.classList.remove("hidden");
+  btnPause.classList.add("hidden");
+  renderTutorialStep();
+}
+
+function endTutorial(completed = true) {
+  state.tutorialActive = false;
+  tutorialOverlay.classList.add("hidden");
+  tutorialOverlay.classList.remove("interactive-step");
+  choiceCards.forEach((c) => c.classList.remove("tutorial-target"));
+  markTutorialCompleted();
+
+  window.SurvivorEngine.exitTutorialMode();
+  btnPause.classList.remove("hidden");
+
+  if (!completed) {
+    // If skipped before killing the tutorial word, immediately load a fresh real question
+    loadQuestion();
+  }
+}
+
+function renderTutorialStep() {
+  if (!state.tutorialActive) return;
+  const step = state.tutorialStep;
+  tutorialStepBadge.textContent = `新手教程 ${step + 1} / 4`;
+
+  if (step === 0) {
+    // Step 1: Character Health & Defense Line
+    tutorialOverlay.classList.remove("interactive-step");
+    window.SurvivorEngine.setTutorialRushDemo(false);
+    tutorialTitle.textContent = "1. 看准角色生命值";
+    tutorialDesc.innerHTML =
+      "这里是你的<strong>生命值（♥♥♥）</strong>。僵尸一旦冲过左侧的<strong>黄黑防线</strong>就会扣 1 颗心，红心归零即防线失守！";
+    tutorialActionRow.innerHTML =
+      '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">下一步 →</button>';
+    document.getElementById("btn-tutorial-next").onclick = () => {
+      playKeystrokeSound(false);
+      state.tutorialStep = 1;
+      renderTutorialStep();
+    };
+    requestAnimationFrame(() => {
+      positionSpotlightBox(getElementRectInGamePage(hudHp, 10, 7), 999, "below");
+    });
+  } else if (step === 1) {
+    // Step 2: Zombie Appearance & Lock-on Target
+    tutorialOverlay.classList.remove("interactive-step");
+    window.SurvivorEngine.setTutorialRushDemo(false);
+    tutorialTitle.textContent = "2. 僵尸的出现与逼近";
+    tutorialDesc.innerHTML =
+      "僵尸会从画面右侧不断出现并向防线逼近。脚下带有<strong>黄色瞄准圈</strong>的，就是主角优先锁定的最近目标！";
+    tutorialActionRow.innerHTML =
+      '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">下一步 →</button>';
+    document.getElementById("btn-tutorial-next").onclick = () => {
+      playKeystrokeSound(false);
+      state.tutorialStep = 2;
+      renderTutorialStep();
+    };
+    requestAnimationFrame(() => {
+      positionSpotlightBox(getCanvasRegionRectInGamePage("zombie", 8), 22, "left-of");
+    });
+  } else if (step === 2) {
+    // Step 3: Zombie Rush Penalty Demo
+    tutorialOverlay.classList.remove("interactive-step");
+    window.SurvivorEngine.setTutorialRushDemo(true);
+    playKeystrokeSound(true);
+    tutorialTitle.textContent = "3. 小心！僵尸暴走加速";
+    tutorialDesc.innerHTML =
+      "答错字母或选错发音时，僵尸头顶会冒出红色 <strong>【!】</strong> 并立刻<strong>暴走加速冲刺</strong>！稳住准确率才能守住防线。";
+    tutorialActionRow.innerHTML =
+      '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">去打倒第一只僵尸 →</button>';
+    document.getElementById("btn-tutorial-next").onclick = () => {
+      playKeystrokeSound(false);
+      state.tutorialStep = 3;
+      renderTutorialStep();
+    };
+    requestAnimationFrame(() => {
+      const box = getCanvasRegionRectInGamePage("zombie", 18);
+      // Widen slightly to the left so the rushing movement stays inside the bright circle
+      box.left = Math.max(10, box.left - 70);
+      box.width += 70;
+      positionSpotlightBox(box, 22, "left-of");
+    });
+  } else if (step === 3) {
+    // Step 4: Live Hand-Holding Kill of First Zombie!
+    tutorialOverlay.classList.add("interactive-step");
+    window.SurvivorEngine.setTutorialRushDemo(false);
+
+    // Load the super easy 3-letter tutorial word ("cat")
+    loadQuestion(TUTORIAL_WORD);
+
+    tutorialTitle.textContent = "4. 手把手打倒第一只僵尸";
+    if (state.currentMode === 4) {
+      tutorialDesc.innerHTML =
+        "先点击下方<strong>黄色喇叭按钮</strong>试听发音，找到对应 <strong>「猫 (cat)」</strong> 的高亮卡片，点数字按钮即可开火击杀！";
+      tutorialActionRow.innerHTML =
+        '<span class="tutorial-live-badge">🎯 请选择高亮卡片开火击杀</span>';
+    } else {
+      updateTutorialTypingGuidance();
+    }
+
+    requestAnimationFrame(() => {
+      positionSpotlightBox(getElementRectInGamePage(practicePanel, 4, 4), 16, "above");
+    });
+  }
+}
+
+function updateTutorialTypingGuidance() {
+  if (!state.tutorialActive || state.tutorialStep !== 3 || state.currentMode === 4) return;
+  const word = state.targetText;
+  const nextIdx = state.typedChars.length;
+  const nextChar = word[nextIdx];
+
+  if (nextChar) {
+    tutorialDesc.innerHTML =
+      `轮到你出手了！请按键盘依次输入 <strong>${word.split("").join(" → ")}</strong>（触屏轻点下方轨道呼出键盘），拼完立即开火击杀僵尸！`;
+    tutorialActionRow.innerHTML =
+      `<span class="tutorial-live-badge">⌨️ 下一个按键：<strong>${nextChar.toUpperCase()}</strong>（${nextIdx}/${word.length}）</span>`;
+  } else {
+    tutorialActionRow.innerHTML =
+      '<span class="tutorial-live-badge">💥 发射！击杀第一只僵尸！</span>';
+  }
+
+  // Show faint ghost letter in active slot during tutorial step 4 so player never gets stuck
+  state.slotElements.forEach((slot, idx) => {
+    slot.classList.remove("tutorial-ghost");
+    if (idx === nextIdx && !slot.classList.contains("wrong")) {
+      slot.textContent = slot.dataset.expected;
+      slot.classList.add("tutorial-ghost");
+    } else if (idx > nextIdx && !slot.classList.contains("filled")) {
+      slot.textContent = "";
+    }
+  });
+}
+
+// =========================================================================
+// Page Navigation & Auto-Pause Management
+// =========================================================================
 function updateNavigationUI() {
   const currentPage = state.history[state.history.length - 1];
 
@@ -475,7 +783,7 @@ function updateNavigationUI() {
 
   btnBack.classList.toggle("hidden", currentPage === "page-home");
   btnSettings.classList.toggle("hidden", currentPage === "page-settings");
-  btnPause.classList.toggle("hidden", currentPage !== "page-game" || state.isGameOver);
+  btnPause.classList.toggle("hidden", currentPage !== "page-game" || state.isGameOver || state.tutorialActive);
 
   if (btnResumeFromSettings) {
     btnResumeFromSettings.classList.toggle(
@@ -492,10 +800,11 @@ function updateNavigationUI() {
     if (!state.isPaused && !state.isGameOver) {
       window.SurvivorEngine.resume();
     }
-    // Re-center roller track once page-game becomes visible
-    requestAnimationFrame(() => centerActiveSlot(true));
+    requestAnimationFrame(() => {
+      centerActiveSlot(true);
+      if (state.tutorialActive) renderTutorialStep();
+    });
   } else {
-    // Settings or Modes: freeze zombie horde so player never loses HP off-screen
     if (window.SurvivorEngine.running) {
       window.SurvivorEngine.pause();
     }
@@ -517,6 +826,8 @@ function navigateBack() {
   if (state.history.length > 1) {
     const leaving = state.history.pop();
     if (leaving === "page-game") {
+      state.tutorialActive = false;
+      tutorialOverlay.classList.add("hidden");
       window.SurvivorEngine.stop();
     }
     updateNavigationUI();
@@ -524,13 +835,15 @@ function navigateBack() {
 }
 
 function navigateHome() {
+  state.tutorialActive = false;
+  tutorialOverlay.classList.add("hidden");
   window.SurvivorEngine.stop();
   state.history = ["page-home"];
   updateNavigationUI();
 }
 
 function setPaused(paused) {
-  if (state.isGameOver) return;
+  if (state.isGameOver || state.tutorialActive) return;
   state.isPaused = paused;
   overlayPause.classList.toggle("hidden", !paused);
   iconPause.classList.toggle("hidden", paused);
@@ -547,19 +860,25 @@ function setPaused(paused) {
 // =========================================================================
 // Utility Functions
 // =========================================================================
-function pickRandomItems(arr, count, excludeEn = null) {
+function pickRandomItems(arr, count, excludeEn = null, maxLen = 99) {
+  const filtered = arr.filter((item) => {
+    if (excludeEn && item.en.toLowerCase() === excludeEn.toLowerCase()) return false;
+    return getLetterLength(item.en) <= maxLen;
+  });
+  const pool = filtered.length >= count ? filtered : arr;
   const result = [];
-  const usedIndices = new Set();
-  const maxAttempts = count * 12;
+  const used = new Set();
+  const maxAttempts = count * 15;
   let attempts = 0;
 
   while (result.length < count && attempts < maxAttempts) {
     attempts++;
-    const idx = Math.floor(Math.random() * arr.length);
-    if (usedIndices.has(idx)) continue;
-    const candidate = arr[idx];
-    if (excludeEn && candidate.en === excludeEn) continue;
-    usedIndices.add(idx);
+    const idx = Math.floor(Math.random() * pool.length);
+    const candidate = pool[idx];
+    const key = candidate.en.toLowerCase();
+    if (used.has(key)) continue;
+    if (excludeEn && key === excludeEn.toLowerCase()) continue;
+    used.add(key);
     result.push(candidate);
   }
   return result;
@@ -575,14 +894,15 @@ function shuffleArray(arr) {
 }
 
 function updateDividerUI() {
+  const tier = getWordLengthTier(state.totalAnsweredInRun);
   dividerModeLabel.textContent = MODE_LABELS[state.currentMode] || "我的练习";
-  dividerLevelBadge.textContent = `Lv.${state.currentChunkId}`;
+  dividerLevelBadge.textContent = `Lv.${state.currentChunkId} · ${tier.label}`;
   dividerStreak.textContent = `🔥 ${state.streak} 连击`;
   dividerScore.textContent = `${state.score} 分`;
 }
 
 function recordMissedWord(q) {
-  if (!q) return;
+  if (!q || state.tutorialActive) return;
   state.hadMistakeOnCurrent = true;
   if (!state.missedWords.some((item) => item.en === q.en)) {
     state.missedWords.push(q);
@@ -592,15 +912,21 @@ function recordMissedWord(q) {
 // =========================================================================
 // Game Lifecycle & Question Progression
 // =========================================================================
-function startGameMode(mode) {
+function startGameMode(mode, options = {}) {
+  const shouldRunTutorial = Boolean(options.forceTutorial) || !hasCompletedTutorial();
+
   state.currentMode = mode;
   state.score = 0;
   state.streak = 0;
   state.maxStreak = 0;
+  state.totalAnsweredInRun = 0;
+  state.questionsAnsweredInChunk = 0;
+  state.usedWordsInRun = new Set();
   state.missedWords = [];
   state.isPaused = false;
   state.isGameOver = false;
   state.isTransitioning = false;
+  state.tutorialActive = shouldRunTutorial;
 
   overlayPause.classList.add("hidden");
   overlayGameover.classList.add("hidden");
@@ -610,10 +936,7 @@ function startGameMode(mode) {
   if (state.loadedChunks[state.currentChunkId]) {
     state.activePool = state.loadedChunks[state.currentChunkId];
   }
-  state.shuffledQuestions = shuffleArray(state.activePool);
-  state.currentQuestionIndex = 0;
 
-  // Ensure navigation lands on page-game cleanly
   const currentPage = state.history[state.history.length - 1];
   if (currentPage !== "page-game") {
     navigateTo("page-game");
@@ -623,13 +946,20 @@ function startGameMode(mode) {
 
   updateDividerUI();
   window.SurvivorEngine.setHero(state.selectedHero);
-  window.SurvivorEngine.start();
-  loadQuestion();
+  window.SurvivorEngine.start({ tutorialMode: shouldRunTutorial });
+
+  if (shouldRunTutorial) {
+    loadQuestion(TUTORIAL_WORD);
+    startTutorial();
+  } else {
+    tutorialOverlay.classList.add("hidden");
+    loadQuestion();
+  }
 }
 
 function advanceToNextQuestion() {
   if (state.isGameOver) return;
-  state.currentQuestionIndex++;
+  state.totalAnsweredInRun++;
   state.questionsAnsweredInChunk++;
 
   if (
@@ -665,6 +995,17 @@ function handleQuestionComplete() {
   const isCrit = state.streak >= 5;
   playGunshotAndSuccessSound(isCrit);
   window.SurvivorEngine.onAnswerCorrect(state.streak);
+
+  if (state.tutorialActive && state.tutorialStep === 3) {
+    // Celebrate killing the very first tutorial zombie, then launch real wave!
+    tutorialActionRow.innerHTML =
+      '<span class="tutorial-live-badge">🎉 击杀成功！正式尸潮即将开始...</span>';
+    setTimeout(() => {
+      endTutorial(true);
+      advanceToNextQuestion();
+    }, 900);
+    return;
+  }
 
   setTimeout(() => {
     if (!state.isGameOver) {
@@ -717,16 +1058,11 @@ function replayCurrentQuestionAudio() {
   }
 }
 
-function loadQuestion() {
+function loadQuestion(overrideQuestion = null) {
   state.isTransitioning = false;
   state.hadMistakeOnCurrent = false;
 
-  if (state.currentQuestionIndex >= state.shuffledQuestions.length) {
-    state.shuffledQuestions = shuffleArray(state.activePool);
-    state.currentQuestionIndex = 0;
-  }
-
-  const q = state.shuffledQuestions[state.currentQuestionIndex];
+  const q = overrideQuestion || pickProgressiveQuestion();
   state.currentQuestion = q;
   state.targetText = q.en.toLowerCase();
   state.typedChars = [];
@@ -742,8 +1078,9 @@ function loadQuestion() {
   typingArea.classList.add("hidden");
   choicesArea.classList.add("hidden");
 
+  const shouldSpeakNow = !(state.tutorialActive && state.tutorialStep < 3);
+
   if (state.currentMode === 1) {
-    // Mode 1: Translation + Audio
     questionTextEl.textContent = q.zh;
     questionTextEl.classList.remove("hidden");
     questionTextEl.classList.add("clickable");
@@ -754,24 +1091,21 @@ function loadQuestion() {
 
     typingArea.classList.remove("hidden");
     renderLetterSlots(state.targetText);
-    speakText(q.en, "en-US");
+    if (shouldSpeakNow) speakText(q.en, "en-US");
   } else if (state.currentMode === 2) {
-    // Mode 2: Translation Only
     questionTextEl.textContent = q.zh;
     questionTextEl.classList.remove("hidden");
 
     typingArea.classList.remove("hidden");
     renderLetterSlots(state.targetText);
   } else if (state.currentMode === 3) {
-    // Mode 3: Audio Only
     btnReplayAudio.classList.remove("hidden");
     btnReplayAudio.onclick = () => speakText(q.en, "en-US");
 
     typingArea.classList.remove("hidden");
     renderLetterSlots(state.targetText);
-    speakText(q.en, "en-US");
+    if (shouldSpeakNow) speakText(q.en, "en-US");
   } else if (state.currentMode === 4) {
-    // Mode 4: Translation + 4 Audio Options
     questionTextEl.textContent = q.zh;
     questionTextEl.classList.remove("hidden");
     questionTextEl.classList.add("clickable");
@@ -782,7 +1116,11 @@ function loadQuestion() {
 
     choicesArea.classList.remove("hidden");
     setupMode4Choices(q);
-    speakText(q.zh, "zh-CN");
+    if (shouldSpeakNow) speakText(q.zh, "zh-CN");
+  }
+
+  if (state.tutorialActive && state.tutorialStep === 3 && state.currentMode !== 4) {
+    updateTutorialTypingGuidance();
   }
 }
 
@@ -804,7 +1142,6 @@ function renderLetterSlots(target) {
         letterSlotsEl.appendChild(slot);
         state.slotElements.push(slot);
       } else {
-        // Non-letter punctuation (e.g. hyphen or apostrophe) shown as passive separator
         const sep = document.createElement("div");
         sep.className = "word-spacer";
         sep.textContent = ch;
@@ -836,7 +1173,7 @@ function centerActiveSlot(instant = false) {
   if (instant) {
     letterSlotsEl.style.transition = "none";
     letterSlotsEl.style.transform = `translateX(${shiftX}px)`;
-    letterSlotsEl.offsetHeight; // Force layout flush before re-enabling transition
+    letterSlotsEl.offsetHeight;
     letterSlotsEl.style.transition = "";
   } else {
     letterSlotsEl.style.transform = `translateX(${shiftX}px)`;
@@ -859,7 +1196,8 @@ function handleTypingKey(key) {
     state.currentMode === 4 ||
     state.isTransitioning ||
     state.isPaused ||
-    state.isGameOver
+    state.isGameOver ||
+    (state.tutorialActive && state.tutorialStep < 3)
   ) {
     return;
   }
@@ -870,8 +1208,9 @@ function handleTypingKey(key) {
       state.typedChars.pop();
       const slot = state.slotElements[state.typedChars.length];
       slot.textContent = "";
-      slot.classList.remove("filled", "wrong", "correct");
+      slot.classList.remove("filled", "wrong", "correct", "tutorial-ghost");
       updateActiveSlot(false);
+      updateTutorialTypingGuidance();
     }
     return;
   }
@@ -889,29 +1228,36 @@ function handleTypingKey(key) {
     playKeystrokeSound(false);
     state.typedChars.push(typedChar);
     slot.textContent = typedChar;
-    slot.classList.remove("wrong");
+    slot.classList.remove("wrong", "tutorial-ghost");
     slot.classList.add("filled");
     updateActiveSlot(false);
 
     if (state.typedChars.length === state.slotElements.length) {
       state.slotElements.forEach((s) => s.classList.add("correct"));
+      updateTutorialTypingGuidance();
       handleQuestionComplete();
     } else {
       window.SurvivorEngine.onLetterTyped();
+      updateTutorialTypingGuidance();
     }
   } else {
     playKeystrokeSound(true);
     state.streak = 0;
     recordMissedWord(state.currentQuestion);
     updateDividerUI();
-    window.SurvivorEngine.onWrongInput();
 
+    if (!state.tutorialActive) {
+      window.SurvivorEngine.onWrongInput();
+    }
+
+    slot.classList.remove("tutorial-ghost");
     slot.textContent = typedChar;
     slot.classList.add("wrong");
     setTimeout(() => {
       if (state.typedChars.length === currentIdx) {
         slot.textContent = "";
         slot.classList.remove("wrong");
+        updateTutorialTypingGuidance();
       }
     }, 260);
   }
@@ -921,25 +1267,37 @@ function handleTypingKey(key) {
 // Mode 4: Audio Selection (Preserved 4-Card Flow)
 // =========================================================================
 function setupMode4Choices(correctQuestion) {
-  const pickedDistractors = pickRandomItems(state.activePool, 3, correctQuestion.en);
+  const tier = getWordLengthTier(state.totalAnsweredInRun);
+  const pool =
+    tier.max <= 5
+      ? [...STARTER_SHORT_WORDS, ...state.activePool]
+      : state.activePool;
+  const pickedDistractors = pickRandomItems(pool, 3, correctQuestion.en, Math.max(tier.max, 5));
   state.mode4Options = shuffleArray([correctQuestion, ...pickedDistractors]);
 
   choiceCards.forEach((card, index) => {
-    card.classList.remove("correct", "wrong");
+    card.classList.remove("correct", "wrong", "tutorial-target");
     const option = state.mode4Options[index];
     const playBtn = card.querySelector(".play-choice-btn");
     const selectBtn = card.querySelector(".select-choice-btn");
 
+    if (state.tutorialActive && state.tutorialStep === 3 && option.en === correctQuestion.en) {
+      card.classList.add("tutorial-target");
+    }
+
     playBtn.onclick = (e) => {
       e.stopPropagation();
-      if (state.isPaused || state.isGameOver) return;
+      if (state.isPaused || state.isGameOver || (state.tutorialActive && state.tutorialStep < 3)) return;
       playKeystrokeSound(false);
       speakText(option.en, "en-US");
     };
 
     selectBtn.onclick = () => {
-      if (state.isTransitioning || state.isPaused || state.isGameOver) return;
+      if (state.isTransitioning || state.isPaused || state.isGameOver || (state.tutorialActive && state.tutorialStep < 3)) {
+        return;
+      }
       if (option.en === correctQuestion.en) {
+        card.classList.remove("tutorial-target");
         card.classList.add("correct");
         handleQuestionComplete();
       } else {
@@ -947,7 +1305,9 @@ function setupMode4Choices(correctQuestion) {
         state.streak = 0;
         recordMissedWord(correctQuestion);
         updateDividerUI();
-        window.SurvivorEngine.onWrongInput();
+        if (!state.tutorialActive) {
+          window.SurvivorEngine.onWrongInput();
+        }
 
         card.classList.add("wrong");
         setTimeout(() => {
@@ -971,12 +1331,16 @@ function updateDeviceHint() {
 }
 
 rollerViewport.addEventListener("click", () => {
-  if (state.currentMode !== 4 && !state.isPaused && !state.isGameOver) {
+  if (
+    state.currentMode !== 4 &&
+    !state.isPaused &&
+    !state.isGameOver &&
+    !(state.tutorialActive && state.tutorialStep < 3)
+  ) {
     mobileInput.focus({ preventScroll: true });
   }
 });
 
-// Handle mobile/iPad IME & soft-keyboard character input without duplicating physical keydowns
 mobileInput.addEventListener("input", () => {
   const val = mobileInput.value;
   mobileInput.value = "";
@@ -988,12 +1352,15 @@ mobileInput.addEventListener("input", () => {
   }
 });
 
-// Re-center roller track cleanly when screen rotates or mobile virtual keyboard opens
-window.addEventListener("resize", () => centerActiveSlot(true));
+window.addEventListener("resize", () => {
+  centerActiveSlot(true);
+  if (state.tutorialActive) renderTutorialStep();
+});
 if (window.visualViewport) {
   window.visualViewport.addEventListener("resize", () => {
     window.SurvivorEngine.resize();
     centerActiveSlot(true);
+    if (state.tutorialActive) renderTutorialStep();
   });
 }
 
@@ -1023,6 +1390,21 @@ btnHome.addEventListener("click", () => {
 btnResumeFromSettings.addEventListener("click", () => {
   playKeystrokeSound(false);
   navigateBack();
+});
+
+btnReplayTutorial.addEventListener("click", () => {
+  playKeystrokeSound(false);
+  try {
+    localStorage.removeItem(TUTORIAL_STORAGE_KEY);
+  } catch (_) {}
+  const modeToRun = state.history.includes("page-game") ? state.currentMode : 1;
+  state.history = ["page-home", "page-modes"];
+  startGameMode(modeToRun, { forceTutorial: true });
+});
+
+btnTutorialSkip.addEventListener("click", () => {
+  playKeystrokeSound(false);
+  endTutorial(false);
 });
 
 btnPause.addEventListener("click", () => {
@@ -1066,10 +1448,21 @@ modeButtons.forEach((btn) => {
   });
 });
 
-// Unified Keyboard Handler (Physical keyboard on PC/iPad + non-duplicate bridge with mobileInput)
+// Unified Keyboard Handler
 window.addEventListener("keydown", (e) => {
   const currentPage = state.history[state.history.length - 1];
   if (currentPage !== "page-game" || state.isGameOver) return;
+
+  // During non-interactive tutorial steps 1-3, Enter/Space advances smoothly
+  if (state.tutorialActive && state.tutorialStep < 3) {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      playKeystrokeSound(false);
+      state.tutorialStep++;
+      renderTutorialStep();
+    }
+    return;
+  }
 
   if (e.key === "Escape") {
     e.preventDefault();
@@ -1087,7 +1480,6 @@ window.addEventListener("keydown", (e) => {
 
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
 
-  // Mode 4 convenience: pressing 1-4 previews the matching option audio
   if (state.currentMode === 4 && /^[1-4]$/.test(e.key)) {
     const idx = parseInt(e.key, 10) - 1;
     const option = state.mode4Options[idx];
@@ -1098,7 +1490,6 @@ window.addEventListener("keydown", (e) => {
     return;
   }
 
-  // If mobileInput has focus, preventDefault on physical letters/Backspace so input event won't double-fire
   if (e.target === mobileInput) {
     if (e.key === "Unidentified" || e.isComposing) return;
     if (e.key === "Backspace" || /^[a-zA-Z]$/.test(e.key)) {
@@ -1111,10 +1502,10 @@ window.addEventListener("keydown", (e) => {
   handleTypingKey(e.key);
 });
 
-// Auto-pause real-time zombie horde when user leaves tab so they never lose HP unfairly
+// Auto-pause real-time zombie horde when user leaves tab
 document.addEventListener("visibilitychange", () => {
   const currentPage = state.history[state.history.length - 1];
-  if (document.hidden && currentPage === "page-game" && !state.isGameOver && !state.isPaused) {
+  if (document.hidden && currentPage === "page-game" && !state.isGameOver && !state.isPaused && !state.tutorialActive) {
     setPaused(true);
   }
 });

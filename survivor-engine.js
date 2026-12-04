@@ -713,6 +713,8 @@
     running: false,
     paused: false,
     gameOver: false,
+    tutorialMode: false,
+    tutorialRushDemo: false,
     heroId: "goggles",
     maxHp: 3,
     hp: 3,
@@ -796,11 +798,13 @@
       }
     },
 
-    start() {
+    start(options = {}) {
       this.resize();
       this.running = true;
       this.paused = false;
       this.gameOver = false;
+      this.tutorialMode = Boolean(options.tutorialMode);
+      this.tutorialRushDemo = false;
       this.hp = this.maxHp;
       this.kills = 0;
       this.wave = 1;
@@ -812,7 +816,7 @@
       this.chargeGlow = 0;
       this.heroHitFlash = 0;
       this.invulnTimer = 0;
-      this.waveBannerTimer = 1.6;
+      this.waveBannerTimer = this.tutorialMode ? 0 : 1.6;
       this.waveBannerText = "第 1 波 · 守住防线!";
       this.zombies = [];
       this.bullets = [];
@@ -822,16 +826,75 @@
       this.shockwaves = [];
       this.spawnCooldown = 1.4;
 
-      // Seed 3 well-spaced initial zombies so player sees immediate targets without instant panic
-      this.spawnZombie(this.W * 0.64);
-      this.spawnZombie(this.W * 0.80);
-      this.spawnZombie(this.W * 0.94);
+      if (this.tutorialMode) {
+        // Place one clean showcase zombie in the center-right of the road
+        const m = this.getLayoutMetrics();
+        this.zombies.push({
+          id: 1001,
+          x: m.W * 0.64,
+          y: m.heroY,
+          type: "normal",
+          baseSpeed: 20,
+          phase: 0,
+          isTargeted: true
+        });
+      } else {
+        // Seed 3 well-spaced initial zombies so player sees immediate targets without instant panic
+        this.spawnZombie(this.W * 0.64);
+        this.spawnZombie(this.W * 0.80);
+        this.spawnZombie(this.W * 0.94);
+      }
 
       this.emitHud();
       this.lastTs = performance.now();
       if (!this.rafId) {
         this.rafId = requestAnimationFrame((ts) => this.loop(ts));
       }
+    },
+
+    setTutorialRushDemo(active) {
+      this.tutorialRushDemo = Boolean(active);
+      this.rushTimer = active ? 99 : 0;
+      if (active) {
+        this.shakeTime = 0.22;
+      }
+    },
+
+    exitTutorialMode() {
+      this.tutorialMode = false;
+      this.tutorialRushDemo = false;
+      this.rushTimer = 0;
+      this.waveBannerText = "第 1 波 · 正式开始!";
+      this.waveBannerTimer = 1.8;
+      this.spawnCooldown = 1.2;
+      // Gently seed upcoming zombies on the right edge
+      this.spawnZombie(this.W * 0.78);
+      this.spawnZombie(this.W * 0.95);
+    },
+
+    // Return viewport-relative coordinates (inside canvas) for spotlighting canvas elements
+    getCanvasSpotlightBox(kind) {
+      const m = this.getLayoutMetrics();
+      if (kind === "zombie") {
+        const target = this.zombies[0];
+        const zx = target ? target.x : m.W * 0.64;
+        const zy = target ? target.y : m.heroY;
+        const boxW = Math.round(92 * m.entityScale);
+        const boxH = Math.round(112 * m.entityScale);
+        return {
+          x: zx - boxW / 2,
+          y: zy - boxH * 0.6,
+          width: boxW,
+          height: boxH
+        };
+      }
+      // Default: defense line & hero
+      return {
+        x: Math.max(8, m.heroX - 42),
+        y: m.roadTop - 6,
+        width: m.defenseX - m.heroX + 76,
+        height: m.roadHeight + 12
+      };
     },
 
     stop() {
@@ -997,7 +1060,9 @@
 
       this.time += dt;
       if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
-      if (this.rushTimer > 0) this.rushTimer = Math.max(0, this.rushTimer - dt);
+      if (this.rushTimer > 0 && !this.tutorialRushDemo) {
+        this.rushTimer = Math.max(0, this.rushTimer - dt);
+      }
       if (this.heroRecoil > 0) this.heroRecoil = Math.max(0, this.heroRecoil - dt * 44);
       if (this.muzzleFlash > 0) this.muzzleFlash = Math.max(0, this.muzzleFlash - dt);
       if (this.chargeGlow > 0) this.chargeGlow = Math.max(0, this.chargeGlow - dt);
@@ -1005,72 +1070,92 @@
       if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
       if (this.waveBannerTimer > 0) this.waveBannerTimer = Math.max(0, this.waveBannerTimer - dt);
 
-      // Spawn zombies steadily (capped cleanly so battlefield stays readable)
-      const maxOnScreen = Math.min(9, 4 + this.wave);
-      const spawnInterval = Math.max(1.45, 3.0 - (this.wave - 1) * 0.22);
-      this.spawnCooldown -= dt;
-      if (this.spawnCooldown <= 0 && this.zombies.length < maxOnScreen) {
-        this.spawnZombie();
-        this.spawnCooldown = spawnInterval;
-      }
-
-      // Mark nearest zombie for subtle lock-on ring
-      let nearestId = null;
-      let minX = Infinity;
-      for (const z of this.zombies) {
-        if (z.x < minX) {
-          minX = z.x;
-          nearestId = z.id;
+      if (this.tutorialMode) {
+        // Keep showcase zombie visibly animated and safely positioned (never crosses defense line)
+        if (this.zombies.length > 0) {
+          const z = this.zombies[0];
+          z.isTargeted = true;
+          z.y = m.heroY;
+          if (this.tutorialRushDemo) {
+            // Live animated rush surge loop so player sees fast red-alert movement clearly
+            const anchorX = m.W * 0.64;
+            const minSafeX = m.defenseX + 90;
+            z.x -= 95 * dt;
+            if (z.x < minSafeX) z.x = anchorX;
+          } else {
+            // Gentle idle step toward center-right
+            const targetX = m.W * 0.64;
+            z.x += (targetX - z.x) * Math.min(1, dt * 4);
+          }
         }
-      }
+      } else {
+        // Spawn zombies steadily (capped cleanly so battlefield stays readable)
+        const maxOnScreen = Math.min(9, 4 + this.wave);
+        const spawnInterval = Math.max(1.45, 3.0 - (this.wave - 1) * 0.22);
+        this.spawnCooldown -= dt;
+        if (this.spawnCooldown <= 0 && this.zombies.length < maxOnScreen) {
+          this.spawnZombie();
+          this.spawnCooldown = spawnInterval;
+        }
 
-      // Update zombies
-      const speedMult = this.rushTimer > 0 ? 3.4 : 1.0;
-      for (let i = this.zombies.length - 1; i >= 0; i--) {
-        const z = this.zombies[i];
-        z.isTargeted = z.id === nearestId;
-        z.x -= z.baseSpeed * speedMult * dt;
+        // Mark nearest zombie for subtle lock-on ring
+        let nearestId = null;
+        let minX = Infinity;
+        for (const z of this.zombies) {
+          if (z.x < minX) {
+            minX = z.x;
+            nearestId = z.id;
+          }
+        }
 
-        // Defense Line Breach Check
-        if (z.x <= m.defenseX + 16) {
-          this.zombies.splice(i, 1);
+        // Update zombies
+        const speedMult = this.rushTimer > 0 ? 3.4 : 1.0;
+        for (let i = this.zombies.length - 1; i >= 0; i--) {
+          const z = this.zombies[i];
+          z.isTargeted = z.id === nearestId;
+          z.x -= z.baseSpeed * speedMult * dt;
 
-          if (this.invulnTimer <= 0) {
-            this.hp = Math.max(0, this.hp - 1);
-            this.heroHitFlash = 0.35;
-            this.shakeTime = 0.3;
-            this.invulnTimer = 1.25;
+          // Defense Line Breach Check
+          if (z.x <= m.defenseX + 16) {
+            this.zombies.splice(i, 1);
 
-            // Knockback wave pushing other close zombies slightly back for fair recovery
-            this.shockwaves.push({ x: m.defenseX + 10, y: m.heroY, r: 10, maxR: 130, life: 0.32 });
-            for (const other of this.zombies) {
-              if (other.x < m.defenseX + 135) {
-                other.x += 75;
+            if (this.invulnTimer <= 0) {
+              this.hp = Math.max(0, this.hp - 1);
+              this.heroHitFlash = 0.35;
+              this.shakeTime = 0.3;
+              this.invulnTimer = 1.25;
+
+              // Knockback wave pushing other close zombies slightly back for fair recovery
+              this.shockwaves.push({ x: m.defenseX + 10, y: m.heroY, r: 10, maxR: 130, life: 0.32 });
+              for (const other of this.zombies) {
+                if (other.x < m.defenseX + 135) {
+                  other.x += 75;
+                }
               }
-            }
 
-            this.floatingTexts.push({
-              x: m.heroX + 8,
-              y: m.heroY - 32,
-              text: "-1 HP!",
-              color: "#f87171",
-              life: 0.9
-            });
+              this.floatingTexts.push({
+                x: m.heroX + 8,
+                y: m.heroY - 32,
+                text: "-1 HP!",
+                color: "#f87171",
+                life: 0.9
+              });
 
-            this.emitHud();
-            if (typeof this.callbacks.onDamage === "function") {
-              this.callbacks.onDamage(this.hp);
-            }
-
-            if (this.hp <= 0) {
-              this.gameOver = true;
-              if (typeof this.callbacks.onGameOver === "function") {
-                this.callbacks.onGameOver({
-                  kills: this.kills,
-                  wave: this.wave
-                });
+              this.emitHud();
+              if (typeof this.callbacks.onDamage === "function") {
+                this.callbacks.onDamage(this.hp);
               }
-              return;
+
+              if (this.hp <= 0) {
+                this.gameOver = true;
+                if (typeof this.callbacks.onGameOver === "function") {
+                  this.callbacks.onGameOver({
+                    kills: this.kills,
+                    wave: this.wave
+                  });
+                }
+                return;
+              }
             }
           }
         }
