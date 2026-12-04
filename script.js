@@ -33,7 +33,9 @@ const STARTER_SHORT_WORDS = [
 ];
 
 const TUTORIAL_WORD = { zh: "猫", en: "cat" };
-const TUTORIAL_STORAGE_KEY = "word_survivor_tutorial_done";
+const TUTORIAL_STORAGE_KEY = "word_survivor_tutorial_v2_done";
+const TUTORIAL_TOTAL_STEPS = 5;
+const TUTORIAL_PRACTICE_STEP = 4;
 
 const TOTAL_CHUNKS = 20;
 const QUESTIONS_PER_DIFFICULTY_STEP = 10;
@@ -447,6 +449,7 @@ const statWave = document.getElementById("stat-wave");
 const statStreak = document.getElementById("stat-streak");
 const statScore = document.getElementById("stat-score");
 const missedWordsBox = document.getElementById("missed-words-box");
+const missedTitleEl = document.getElementById("missed-title");
 const missedWordsList = document.getElementById("missed-words-list");
 
 // Tutorial Overlay Elements
@@ -464,6 +467,8 @@ const practicePanel = document.getElementById("practice-panel");
 const questionTextEl = document.getElementById("question-text");
 const btnInlineReplay = document.getElementById("btn-inline-replay");
 const btnReplayAudio = document.getElementById("btn-replay-audio");
+const btnSkipQuestion = document.getElementById("btn-skip-question");
+const skipRevealToast = document.getElementById("skip-reveal-toast");
 const typingArea = document.getElementById("typing-area");
 const rollerViewport = document.getElementById("roller-viewport");
 const letterSlotsEl = document.getElementById("letter-slots");
@@ -661,7 +666,7 @@ function endTutorial(completed = true) {
 function renderTutorialStep() {
   if (!state.tutorialActive) return;
   const step = state.tutorialStep;
-  tutorialStepBadge.textContent = `新手教程 ${step + 1} / 4`;
+  tutorialStepBadge.textContent = `新手教程 ${step + 1} / ${TUTORIAL_TOTAL_STEPS}`;
 
   if (step === 0) {
     // Step 1: Character Health & Defense Line
@@ -706,7 +711,7 @@ function renderTutorialStep() {
     tutorialDesc.innerHTML =
       "答错字母或选错发音时，僵尸头顶会冒出红色 <strong>【!】</strong> 并立刻<strong>暴走加速冲刺</strong>！稳住准确率才能守住防线。";
     tutorialActionRow.innerHTML =
-      '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">去打倒第一只僵尸 →</button>';
+      '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">下一步 →</button>';
     document.getElementById("btn-tutorial-next").onclick = () => {
       playKeystrokeSound(false);
       state.tutorialStep = 3;
@@ -714,20 +719,35 @@ function renderTutorialStep() {
     };
     requestAnimationFrame(() => {
       const box = getCanvasRegionRectInGamePage("zombie", 18);
-      // Widen slightly to the left so the rushing movement stays inside the bright circle
       box.left = Math.max(10, box.left - 70);
       box.width += 70;
       positionSpotlightBox(box, 22, "left-of");
     });
   } else if (step === 3) {
-    // Step 4: Live Hand-Holding Kill of First Zombie!
+    // Step 4: Skip Button Explanation (explicitly notes skipped words are recorded as errors!)
+    tutorialOverlay.classList.remove("interactive-step");
+    window.SurvivorEngine.setTutorialRushDemo(false);
+    tutorialTitle.textContent = "4. 不会的词可点击「跳过」";
+    tutorialDesc.innerHTML =
+      "遇到实在不会的生词时，可点击题目旁的<strong>「跳过」</strong>切下一题。注意：<strong>跳过的题目会记录为错误</strong>，并在结束结算弹窗中列出供你复盘！";
+    tutorialActionRow.innerHTML =
+      '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">去打倒第一只僵尸 →</button>';
+    document.getElementById("btn-tutorial-next").onclick = () => {
+      playKeystrokeSound(false);
+      state.tutorialStep = TUTORIAL_PRACTICE_STEP;
+      renderTutorialStep();
+    };
+    requestAnimationFrame(() => {
+      positionSpotlightBox(getElementRectInGamePage(btnSkipQuestion, 10, 7), 999, "above");
+    });
+  } else if (step === TUTORIAL_PRACTICE_STEP) {
+    // Step 5: Live Hand-Holding Kill of First Zombie!
     tutorialOverlay.classList.add("interactive-step");
     window.SurvivorEngine.setTutorialRushDemo(false);
 
-    // Load the super easy 3-letter tutorial word ("cat")
     loadQuestion(TUTORIAL_WORD);
 
-    tutorialTitle.textContent = "4. 手把手打倒第一只僵尸";
+    tutorialTitle.textContent = "5. 手把手打倒第一只僵尸";
     if (state.currentMode === 4) {
       tutorialDesc.innerHTML =
         "先点击下方<strong>黄色喇叭按钮</strong>试听发音，找到对应 <strong>「猫 (cat)」</strong> 的高亮卡片，点数字按钮即可开火击杀！";
@@ -744,7 +764,7 @@ function renderTutorialStep() {
 }
 
 function updateTutorialTypingGuidance() {
-  if (!state.tutorialActive || state.tutorialStep !== 3 || state.currentMode === 4) return;
+  if (!state.tutorialActive || state.tutorialStep !== TUTORIAL_PRACTICE_STEP || state.currentMode === 4) return;
   const word = state.targetText;
   const nextIdx = state.typedChars.length;
   const nextChar = word[nextIdx];
@@ -810,8 +830,13 @@ function updateNavigationUI() {
     }
   }
 
-  if (currentPage !== "page-game" && "speechSynthesis" in window) {
-    window.speechSynthesis.cancel();
+  if (currentPage !== "page-game") {
+    overlayPause.classList.add("hidden");
+    overlayGameover.classList.add("hidden");
+    if (skipRevealToast) skipRevealToast.classList.add("hidden");
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
   }
 }
 
@@ -901,12 +926,51 @@ function updateDividerUI() {
   dividerScore.textContent = `${state.score} 分`;
 }
 
-function recordMissedWord(q) {
+function recordMissedWord(q, reason = "mistake") {
   if (!q || state.tutorialActive) return;
   state.hadMistakeOnCurrent = true;
-  if (!state.missedWords.some((item) => item.en === q.en)) {
-    state.missedWords.push(q);
+  const existing = state.missedWords.find((item) => item.en === q.en);
+  if (existing) {
+    // Upgrade reason to "skipped" if player made a mistake and then skipped it
+    if (reason === "skipped") existing.reason = "skipped";
+  } else {
+    state.missedWords.push({ en: q.en, zh: q.zh, reason });
   }
+}
+
+let skipToastTimer = null;
+function showSkipRevealToast(answerEn) {
+  if (!skipRevealToast) return;
+  skipRevealToast.textContent = `已跳过（记为错误）· 答案：${answerEn}`;
+  skipRevealToast.classList.remove("hidden");
+  clearTimeout(skipToastTimer);
+  skipToastTimer = setTimeout(() => {
+    skipRevealToast.classList.add("hidden");
+  }, 1450);
+}
+
+function skipCurrentQuestion() {
+  const currentPage = state.history[state.history.length - 1];
+  if (
+    currentPage !== "page-game" ||
+    state.isTransitioning ||
+    state.isPaused ||
+    state.isGameOver ||
+    state.tutorialActive
+  ) {
+    return;
+  }
+  const q = state.currentQuestion;
+  if (!q) return;
+
+  playKeystrokeSound(true);
+  state.streak = 0;
+  recordMissedWord(q, "skipped");
+  updateDividerUI();
+  showSkipRevealToast(q.en);
+
+  // Immediately advance to a fresh word without killing a zombie
+  loadQuestion();
 }
 
 // =========================================================================
@@ -996,7 +1060,7 @@ function handleQuestionComplete() {
   playGunshotAndSuccessSound(isCrit);
   window.SurvivorEngine.onAnswerCorrect(state.streak);
 
-  if (state.tutorialActive && state.tutorialStep === 3) {
+  if (state.tutorialActive && state.tutorialStep === TUTORIAL_PRACTICE_STEP) {
     // Celebrate killing the very first tutorial zombie, then launch real wave!
     tutorialActionRow.innerHTML =
       '<span class="tutorial-live-badge">🎉 击杀成功！正式尸潮即将开始...</span>';
@@ -1028,13 +1092,28 @@ function handleGameOver(kills, wave) {
   statScore.textContent = String(state.score);
 
   if (state.missedWords.length > 0) {
+    const skippedCount = state.missedWords.filter((w) => w.reason === "skipped").length;
+    const mistakeCount = state.missedWords.length - skippedCount;
+    if (missedTitleEl) {
+      missedTitleEl.textContent = `错题与跳过回顾（共 ${state.missedWords.length} 题：答错 ${mistakeCount} · 跳过 ${skippedCount}，点击可重听）`;
+    }
     missedWordsBox.classList.remove("hidden");
     missedWordsList.innerHTML = "";
-    state.missedWords.slice(0, 12).forEach((item) => {
+    state.missedWords.forEach((item) => {
       const pill = document.createElement("button");
       pill.type = "button";
-      pill.className = "missed-word-pill";
-      pill.textContent = `${item.en} · ${item.zh}`;
+      const isSkipped = item.reason === "skipped";
+      pill.className = isSkipped ? "missed-word-pill is-skipped" : "missed-word-pill";
+
+      const wordText = document.createElement("span");
+      wordText.textContent = `${item.en} · ${item.zh}`;
+
+      const tag = document.createElement("span");
+      tag.className = "missed-reason-tag";
+      tag.textContent = isSkipped ? "跳过" : "答错";
+
+      pill.appendChild(wordText);
+      pill.appendChild(tag);
       pill.addEventListener("click", () => speakText(item.en, "en-US"));
       missedWordsList.appendChild(pill);
     });
@@ -1078,7 +1157,7 @@ function loadQuestion(overrideQuestion = null) {
   typingArea.classList.add("hidden");
   choicesArea.classList.add("hidden");
 
-  const shouldSpeakNow = !(state.tutorialActive && state.tutorialStep < 3);
+  const shouldSpeakNow = !(state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP);
 
   if (state.currentMode === 1) {
     questionTextEl.textContent = q.zh;
@@ -1119,7 +1198,7 @@ function loadQuestion(overrideQuestion = null) {
     if (shouldSpeakNow) speakText(q.zh, "zh-CN");
   }
 
-  if (state.tutorialActive && state.tutorialStep === 3 && state.currentMode !== 4) {
+  if (state.tutorialActive && state.tutorialStep === TUTORIAL_PRACTICE_STEP && state.currentMode !== 4) {
     updateTutorialTypingGuidance();
   }
 }
@@ -1197,7 +1276,7 @@ function handleTypingKey(key) {
     state.isTransitioning ||
     state.isPaused ||
     state.isGameOver ||
-    (state.tutorialActive && state.tutorialStep < 3)
+    (state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP)
   ) {
     return;
   }
@@ -1281,19 +1360,19 @@ function setupMode4Choices(correctQuestion) {
     const playBtn = card.querySelector(".play-choice-btn");
     const selectBtn = card.querySelector(".select-choice-btn");
 
-    if (state.tutorialActive && state.tutorialStep === 3 && option.en === correctQuestion.en) {
+    if (state.tutorialActive && state.tutorialStep === TUTORIAL_PRACTICE_STEP && option.en === correctQuestion.en) {
       card.classList.add("tutorial-target");
     }
 
     playBtn.onclick = (e) => {
       e.stopPropagation();
-      if (state.isPaused || state.isGameOver || (state.tutorialActive && state.tutorialStep < 3)) return;
+      if (state.isPaused || state.isGameOver || (state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP)) return;
       playKeystrokeSound(false);
       speakText(option.en, "en-US");
     };
 
     selectBtn.onclick = () => {
-      if (state.isTransitioning || state.isPaused || state.isGameOver || (state.tutorialActive && state.tutorialStep < 3)) {
+      if (state.isTransitioning || state.isPaused || state.isGameOver || (state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP)) {
         return;
       }
       if (option.en === correctQuestion.en) {
@@ -1335,7 +1414,7 @@ rollerViewport.addEventListener("click", () => {
     state.currentMode !== 4 &&
     !state.isPaused &&
     !state.isGameOver &&
-    !(state.tutorialActive && state.tutorialStep < 3)
+    !(state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP)
   ) {
     mobileInput.focus({ preventScroll: true });
   }
@@ -1407,6 +1486,10 @@ btnTutorialSkip.addEventListener("click", () => {
   endTutorial(false);
 });
 
+btnSkipQuestion.addEventListener("click", () => {
+  skipCurrentQuestion();
+});
+
 btnPause.addEventListener("click", () => {
   playKeystrokeSound(false);
   setPaused(!state.isPaused);
@@ -1453,8 +1536,8 @@ window.addEventListener("keydown", (e) => {
   const currentPage = state.history[state.history.length - 1];
   if (currentPage !== "page-game" || state.isGameOver) return;
 
-  // During non-interactive tutorial steps 1-3, Enter/Space advances smoothly
-  if (state.tutorialActive && state.tutorialStep < 3) {
+  // During non-interactive tutorial steps 1-4, Enter/Space advances smoothly
+  if (state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP) {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       playKeystrokeSound(false);
