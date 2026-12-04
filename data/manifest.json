@@ -1,0 +1,57 @@
+{
+  "totalWords": 100000,
+  "chunkSize": 5000,
+  "totalChunks": 20,
+  "tiers": [
+    {
+      "level": 1,
+      "name": "Level 1 - Beginner",
+      "chunks": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "level": 2,
+      "name": "Level 2 - Elementary",
+      "chunks": [
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "level": 3,
+      "name": "Level 3 - Intermediate",
+      "chunks": [
+        9,
+        10,
+        11,
+        12
+      ]
+    },
+    {
+      "level": 4,
+      "name": "Level 4 - Advanced",
+      "chunks": [
+        13,
+        14,
+        15,
+        16
+      ]
+    },
+    {
+      "level": 5,
+      "name": "Level 5 - Master",
+      "chunks": [
+        17,
+        18,
+        19,
+        20
+      ]
+    }
+  ]
+}
