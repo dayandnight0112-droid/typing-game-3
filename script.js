@@ -37,6 +37,13 @@ const TUTORIAL_STORAGE_KEY = "word_survivor_tutorial_v2_done";
 const TUTORIAL_TOTAL_STEPS = 5;
 const TUTORIAL_PRACTICE_STEP = 4;
 
+// Priority 1: Malaysia KSSR/KSSM/CEFR everyday vocabulary (897 curated words); Priority 2: remaining 100,000-word bank
+const MALAYSIA_CORE_POOL =
+  Array.isArray(window.MALAYSIA_CORE_WORDS) && window.MALAYSIA_CORE_WORDS.length > 0
+    ? window.MALAYSIA_CORE_WORDS
+    : STARTER_SHORT_WORDS;
+const MALAYSIA_CORE_SET = new Set(MALAYSIA_CORE_POOL.map((w) => w.en.toLowerCase()));
+
 const TOTAL_CHUNKS = 20;
 const QUESTIONS_PER_DIFFICULTY_STEP = 10;
 
@@ -50,12 +57,20 @@ const MODE_LABELS = {
 // App State
 const state = {
   history: ["page-home"],
+  visualMode: "game", // "original" (minimalist) | "game" (Survivor.io zombie game)
   currentMode: 1,
   volume: 0.8,
-  selectedHero: "goggles",
+  bgmEnabled: true,
+  studentProfile: {
+    studentId: null,
+    name: "",
+    heroId: "goggles",
+    avatarUrl: null
+  },
   currentChunkId: 1, // 1 (easiest/most frequent) -> 20 (hardest)
   questionsAnsweredInChunk: 0,
   totalAnsweredInRun: 0, // Drives smooth word-length ramp-up (<=4 -> <=5 -> 5-6 -> 6-8 -> full)
+  vocabSource: "malaysia", // "malaysia" (Priority 1) -> "extended" (Priority 2: remaining 100k words)
   usedWordsInRun: new Set(),
   loadedChunks: {}, // chunkId -> Array of {en, zh}
   loadingChunks: {}, // chunkId -> Promise
@@ -70,23 +85,109 @@ const state = {
   score: 0,
   streak: 0,
   maxStreak: 0,
+  bestKills: 0,
+  runStartBestKills: 0,
+  elapsedMs: 0,
   hadMistakeOnCurrent: false,
   missedWords: [],
   isPaused: false,
+  isCountingDown: false,
   isGameOver: false,
   // Tutorial State
   tutorialActive: false,
   tutorialStep: 0
 };
 
-// Restore saved hero choice if available
+const sessionCompleteListeners = [];
+let countdownTimers = [];
+let playTimerInterval = null;
+let lastTimerTick = 0;
+
+// Restore saved BGM toggle preference
 try {
-  const savedHero = localStorage.getItem("word_survivor_hero");
-  if (savedHero && window.SurvivorEngine?.HERO_CATALOG.some((h) => h.id === savedHero)) {
-    state.selectedHero = savedHero;
+  const savedBgm = localStorage.getItem("word_survivor_bgm");
+  if (savedBgm === "0") state.bgmEnabled = false;
+} catch (_) {}
+
+function getBestKillsStorageKey() {
+  const sid = state.studentProfile.studentId ? String(state.studentProfile.studentId) : "guest";
+  return `word_survivor_best_kills_${sid}`;
+}
+
+function loadBestKills(backendBest = 0) {
+  let stored = 0;
+  try {
+    stored = parseInt(localStorage.getItem(getBestKillsStorageKey()) || "0", 10) || 0;
+  } catch (_) {}
+  const incoming = Math.max(0, parseInt(backendBest, 10) || 0);
+  state.bestKills = Math.max(stored, incoming);
+  syncBestKillsUI();
+}
+
+function updateBestKillsIfHigher(kills) {
+  const k = Math.max(0, parseInt(kills, 10) || 0);
+  if (k > state.bestKills) {
+    state.bestKills = k;
+    try {
+      localStorage.setItem(getBestKillsStorageKey(), String(k));
+    } catch (_) {}
+    syncBestKillsUI();
   }
-} catch (_) {
-  // Ignore storage restrictions under strict file:// contexts
+}
+
+function syncBestKillsUI() {
+  const homeBestEl = document.getElementById("home-best-kills-val");
+  if (homeBestEl) {
+    homeBestEl.textContent = String(state.bestKills);
+  }
+}
+
+function formatDuration(totalSeconds) {
+  const sec = Math.max(0, Math.floor(totalSeconds));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function applyStudentProfile(profile = {}) {
+  if (!profile || typeof profile !== "object") return;
+  if (profile.studentId !== undefined) state.studentProfile.studentId = profile.studentId;
+  if (profile.name !== undefined) state.studentProfile.name = String(profile.name || "");
+  if (profile.heroId && window.SurvivorEngine?.HERO_CATALOG.some((h) => h.id === profile.heroId)) {
+    state.studentProfile.heroId = profile.heroId;
+  }
+  if (profile.avatarUrl !== undefined) {
+    state.studentProfile.avatarUrl = profile.avatarUrl || null;
+  }
+
+  window.SurvivorEngine.setHero(state.studentProfile.heroId);
+  window.SurvivorEngine.setCustomAvatar(state.studentProfile.avatarUrl);
+  loadBestKills(profile.bestKills || 0);
+
+  const badgeEl = document.getElementById("home-student-badge");
+  if (badgeEl) {
+    if (state.studentProfile.name) {
+      badgeEl.textContent = `欢迎回来 · ${state.studentProfile.name}`;
+    } else if (state.studentProfile.studentId) {
+      badgeEl.textContent = `学员 #${state.studentProfile.studentId} · 专属角色已同步`;
+    } else {
+      badgeEl.textContent = "英语听写特训 · 双模式选择";
+    }
+  }
+}
+
+function emitSessionComplete(summary) {
+  sessionCompleteListeners.forEach((fn) => {
+    try {
+      fn(summary);
+    } catch (_) {}
+  });
+  // Also notify parent window when embedded in a student portal iframe
+  if (window.parent && window.parent !== window) {
+    try {
+      window.parent.postMessage({ type: "DICTATION_SESSION_COMPLETE", payload: summary }, "*");
+    } catch (_) {}
+  }
 }
 
 function hasCompletedTutorial() {
@@ -154,8 +255,25 @@ loadWordChunk(1).then(() => {
   loadWordChunk(2);
 });
 
-// Expose external API for Educineva Game integration (e.g. set difficulty level 1..20)
+// Expose external API for backend student portal integration (Educineva / LMS)
 window.DictationGame = {
+  setStudentProfile(profile) {
+    applyStudentProfile(profile);
+  },
+  getStudentProfile() {
+    return { ...state.studentProfile };
+  },
+  setVisualMode(mode) {
+    if (mode === "original" || mode === "game") {
+      state.visualMode = mode;
+      syncVisualModeUI();
+    }
+  },
+  onSessionComplete(callback) {
+    if (typeof callback === "function") {
+      sessionCompleteListeners.push(callback);
+    }
+  },
   setDifficultyChunk(chunkId) {
     const id = Math.max(1, Math.min(TOTAL_CHUNKS, parseInt(chunkId, 10) || 1));
     state.currentChunkId = id;
@@ -167,8 +285,23 @@ window.DictationGame = {
   },
   getLoadedWordCount() {
     return Object.values(state.loadedChunks).reduce((acc, arr) => acc + arr.length, 0);
+  },
+  getVocabularyStats() {
+    return {
+      malaysiaCoreCount: MALAYSIA_CORE_POOL.length,
+      extendedLoadedCount: Object.values(state.loadedChunks).reduce((acc, arr) => acc + arr.length, 0),
+      currentSource: state.vocabSource
+    };
   }
 };
+
+// Listen for postMessage student profile updates from parent backend iframe
+window.addEventListener("message", (event) => {
+  const msg = event.data;
+  if (msg && msg.type === "DICTATION_SET_STUDENT" && msg.payload) {
+    applyStudentProfile(msg.payload);
+  }
+});
 
 // =========================================================================
 // Smooth Word-Length Progression (<=4 -> <=5 -> 5-6 -> 6-8 -> Full)
@@ -196,33 +329,56 @@ function getWordLengthTier(answeredCount) {
 function pickProgressiveQuestion() {
   const tier = getWordLengthTier(state.totalAnsweredInRun);
 
-  // Combine loaded chunk with curated short starter words for early tiers so words are super approachable
-  const sourcePool =
-    tier.max <= 5
-      ? [...STARTER_SHORT_WORDS, ...state.activePool]
-      : state.activePool;
-
-  // Filter candidates matching target letter length and not yet used in this run
-  let candidates = sourcePool.filter((item) => {
+  // Priority 1: Malaysia KSSR/KSSM/CEFR everyday vocabulary matching current length tier
+  let myCandidates = MALAYSIA_CORE_POOL.filter((item) => {
     const len = getLetterLength(item.en);
     return len >= tier.min && len <= tier.max && !state.usedWordsInRun.has(item.en.toLowerCase());
   });
 
-  // Fallback 1: allow slightly wider length if exhausted
-  if (candidates.length === 0) {
-    candidates = sourcePool.filter((item) => {
-      const len = getLetterLength(item.en);
-      return len <= Math.max(tier.max + 2, 6) && !state.usedWordsInRun.has(item.en.toLowerCase());
+  if (myCandidates.length > 0) {
+    state.vocabSource = "malaysia";
+    const chosen = myCandidates[Math.floor(Math.random() * myCandidates.length)];
+    state.usedWordsInRun.add(chosen.en.toLowerCase());
+    return chosen;
+  }
+
+  // Priority 1b: Any remaining Malaysia core words slightly outside strict length before moving to extended bank
+  myCandidates = MALAYSIA_CORE_POOL.filter(
+    (item) => !state.usedWordsInRun.has(item.en.toLowerCase()) && getLetterLength(item.en) <= Math.max(tier.max + 2, 7)
+  );
+  if (myCandidates.length > 0) {
+    state.vocabSource = "malaysia";
+    const chosen = myCandidates[Math.floor(Math.random() * myCandidates.length)];
+    state.usedWordsInRun.add(chosen.en.toLowerCase());
+    return chosen;
+  }
+
+  // Priority 2: Extended 100,000-word dictionary (zero waste — excludes duplicates already covered in Malaysia Core)
+  state.vocabSource = "extended";
+  let extCandidates = state.activePool.filter((item) => {
+    const key = item.en.toLowerCase();
+    const len = getLetterLength(item.en);
+    return (
+      !MALAYSIA_CORE_SET.has(key) &&
+      !state.usedWordsInRun.has(key) &&
+      len >= tier.min &&
+      len <= tier.max
+    );
+  });
+
+  if (extCandidates.length === 0) {
+    extCandidates = state.activePool.filter((item) => {
+      const key = item.en.toLowerCase();
+      return !MALAYSIA_CORE_SET.has(key) && !state.usedWordsInRun.has(key);
     });
   }
 
-  // Fallback 2: reset used history if pool exhausted
-  if (candidates.length === 0) {
+  if (extCandidates.length === 0) {
     state.usedWordsInRun.clear();
-    candidates = sourcePool;
+    extCandidates = state.activePool;
   }
 
-  const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+  const chosen = extCandidates[Math.floor(Math.random() * extCandidates.length)];
   state.usedWordsInRun.add(chosen.en.toLowerCase());
   return chosen;
 }
@@ -330,40 +486,555 @@ function playKeystrokeSound(isError = false) {
   thockOsc.stop(now + 0.05);
 }
 
-// Punchy arcade blaster shot + completion chime
-function playGunshotAndSuccessSound(isCrit = false) {
+// Clean gentle chime for Original Mode completion
+function playSuccessChime(isStreak = false) {
+  if (state.volume <= 0) return;
+  ensureAudioContext();
+
+  const now = audioCtx.currentTime;
+  const chime = audioCtx.createOscillator();
+  const chimeGain = audioCtx.createGain();
+  chime.type = "sine";
+  chime.frequency.setValueAtTime(523.25, now);
+  chime.frequency.setValueAtTime(isStreak ? 783.99 : 659.25, now + 0.075);
+
+  chimeGain.gain.setValueAtTime(state.volume * 0.24, now);
+  chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+  chime.connect(chimeGain);
+  chimeGain.connect(audioCtx.destination);
+  chime.start(now);
+  chime.stop(now + 0.26);
+}
+
+// =========================================================================
+// Combat SFX: Layered Player Gunshot + Synchronized Zombie Hit Impact
+// =========================================================================
+function playGunshotSound(isCrit = false) {
+  if (state.volume <= 0) return;
+  ensureAudioContext();
+
+  const now = audioCtx.currentTime;
+  const jitter = 0.95 + Math.random() * 0.1;
+
+  // Layer 1: Crisp tactical muzzle crack (filtered white noise burst)
+  const crackDur = 0.042;
+  const crackBuf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * crackDur), audioCtx.sampleRate);
+  const crackData = crackBuf.getChannelData(0);
+  for (let i = 0; i < crackData.length; i++) {
+    crackData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.009));
+  }
+  const crackSrc = audioCtx.createBufferSource();
+  crackSrc.buffer = crackBuf;
+
+  const crackFilter = audioCtx.createBiquadFilter();
+  crackFilter.type = "bandpass";
+  crackFilter.frequency.setValueAtTime((isCrit ? 2200 : 1750) * jitter, now);
+  crackFilter.Q.setValueAtTime(1.1, now);
+
+  const crackGain = audioCtx.createGain();
+  crackGain.gain.setValueAtTime(state.volume * 0.72, now);
+  crackGain.gain.exponentialRampToValueAtTime(0.001, now + crackDur);
+
+  crackSrc.connect(crackFilter);
+  crackFilter.connect(crackGain);
+  crackGain.connect(audioCtx.destination);
+  crackSrc.start(now);
+
+  // Layer 2: Punchy chamber recoil thump (low-mid pitch sweep)
+  const punchOsc = audioCtx.createOscillator();
+  const punchGain = audioCtx.createGain();
+  punchOsc.type = "triangle";
+  punchOsc.frequency.setValueAtTime(340 * jitter, now);
+  punchOsc.frequency.exponentialRampToValueAtTime(54, now + 0.085);
+
+  punchGain.gain.setValueAtTime(state.volume * 0.56, now);
+  punchGain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+
+  punchOsc.connect(punchGain);
+  punchGain.connect(audioCtx.destination);
+  punchOsc.start(now);
+  punchOsc.stop(now + 0.1);
+
+  // Layer 3: High-energy crit laser overtone when streak >= 5
+  if (isCrit) {
+    const critOsc = audioCtx.createOscillator();
+    const critGain = audioCtx.createGain();
+    critOsc.type = "sawtooth";
+    critOsc.frequency.setValueAtTime(980, now);
+    critOsc.frequency.exponentialRampToValueAtTime(260, now + 0.09);
+
+    const critFilter = audioCtx.createBiquadFilter();
+    critFilter.type = "lowpass";
+    critFilter.frequency.setValueAtTime(2400, now);
+
+    critGain.gain.setValueAtTime(state.volume * 0.22, now);
+    critGain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+
+    critOsc.connect(critFilter);
+    critFilter.connect(critGain);
+    critGain.connect(audioCtx.destination);
+    critOsc.start(now);
+    critOsc.stop(now + 0.11);
+  }
+}
+
+// Synchronized bullet-to-zombie collision splat + kill pop + EXP chime
+function playZombieHitSound(isCrit = false) {
+  if (state.volume <= 0) return;
+  ensureAudioContext();
+
+  const now = audioCtx.currentTime;
+  const jitter = 0.94 + Math.random() * 0.12;
+
+  // Layer 1: Squishy cartoon zombie impact splat (sweeping bandpass noise)
+  const splatDur = 0.068;
+  const splatBuf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * splatDur), audioCtx.sampleRate);
+  const splatData = splatBuf.getChannelData(0);
+  for (let i = 0; i < splatData.length; i++) {
+    splatData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.018));
+  }
+  const splatSrc = audioCtx.createBufferSource();
+  splatSrc.buffer = splatBuf;
+
+  const splatFilter = audioCtx.createBiquadFilter();
+  splatFilter.type = "bandpass";
+  splatFilter.frequency.setValueAtTime(760 * jitter, now);
+  splatFilter.frequency.exponentialRampToValueAtTime(210, now + splatDur);
+  splatFilter.Q.setValueAtTime(2.6, now);
+
+  const splatGain = audioCtx.createGain();
+  splatGain.gain.setValueAtTime(state.volume * 0.62, now);
+  splatGain.gain.exponentialRampToValueAtTime(0.001, now + splatDur);
+
+  splatSrc.connect(splatFilter);
+  splatFilter.connect(splatGain);
+  splatGain.connect(audioCtx.destination);
+  splatSrc.start(now);
+
+  // Layer 2: Crisp knock-out body thud
+  const hitOsc = audioCtx.createOscillator();
+  const hitGain = audioCtx.createGain();
+  hitOsc.type = "square";
+  hitOsc.frequency.setValueAtTime(230 * jitter, now);
+  hitOsc.frequency.exponentialRampToValueAtTime(66, now + 0.08);
+
+  const hitFilter = audioCtx.createBiquadFilter();
+  hitFilter.type = "lowpass";
+  hitFilter.frequency.setValueAtTime(700, now);
+
+  hitGain.gain.setValueAtTime(state.volume * 0.34, now);
+  hitGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+  hitOsc.connect(hitFilter);
+  hitFilter.connect(hitGain);
+  hitGain.connect(audioCtx.destination);
+  hitOsc.start(now);
+  hitOsc.stop(now + 0.095);
+
+  // Layer 3: Rewarding kill / EXP gem sparkle ding
+  const dingOsc = audioCtx.createOscillator();
+  const dingGain = audioCtx.createGain();
+  dingOsc.type = "sine";
+  dingOsc.frequency.setValueAtTime(isCrit ? 880 : 659.25, now + 0.035);
+  dingOsc.frequency.setValueAtTime(isCrit ? 1174.66 : 880, now + 0.095);
+
+  dingGain.gain.setValueAtTime(state.volume * 0.2, now + 0.035);
+  dingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+  dingOsc.connect(dingGain);
+  dingGain.connect(audioCtx.destination);
+  dingOsc.start(now + 0.035);
+  dingOsc.stop(now + 0.24);
+}
+
+// Heavy Double-Barrel Shotgun Blast SFX
+function playShotgunBlastSound() {
   if (state.volume <= 0) return;
   ensureAudioContext();
 
   const now = audioCtx.currentTime;
 
-  const shotOsc = audioCtx.createOscillator();
-  const shotGain = audioCtx.createGain();
-  shotOsc.type = "triangle";
-  shotOsc.frequency.setValueAtTime(isCrit ? 620 : 480, now);
-  shotOsc.frequency.exponentialRampToValueAtTime(75, now + 0.09);
+  // Wide roaring blast noise
+  const dur = 0.14;
+  const buf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * dur), audioCtx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) {
+    d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.036));
+  }
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
 
-  shotGain.gain.setValueAtTime(state.volume * 0.42, now);
-  shotGain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(1650, now);
+  filter.frequency.exponentialRampToValueAtTime(240, now + dur);
 
-  shotOsc.connect(shotGain);
-  shotGain.connect(audioCtx.destination);
-  shotOsc.start(now);
-  shotOsc.stop(now + 0.11);
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(state.volume * 0.88, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
-  const chime = audioCtx.createOscillator();
-  const chimeGain = audioCtx.createGain();
-  chime.type = "sine";
-  chime.frequency.setValueAtTime(523.25, now + 0.05);
-  chime.frequency.setValueAtTime(isCrit ? 783.99 : 659.25, now + 0.12);
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioCtx.destination);
+  src.start(now);
 
-  chimeGain.gain.setValueAtTime(state.volume * 0.22, now + 0.05);
-  chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+  // Heavy bass cannon recoil
+  const osc = audioCtx.createOscillator();
+  const oGain = audioCtx.createGain();
+  osc.type = "triangle";
+  osc.frequency.setValueAtTime(210, now);
+  osc.frequency.exponentialRampToValueAtTime(36, now + 0.14);
 
-  chime.connect(chimeGain);
-  chimeGain.connect(audioCtx.destination);
-  chime.start(now + 0.05);
-  chime.stop(now + 0.28);
+  oGain.gain.setValueAtTime(state.volume * 0.72, now);
+  oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+  osc.connect(oGain);
+  oGain.connect(audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + 0.16);
+}
+
+// Supply Pickup SFX: Heart Heal / Shotgun Equip / Freeze Bomb / Bomber Call
+function playSupplyPickupSound(kind) {
+  if (state.volume <= 0) return;
+  ensureAudioContext();
+
+  const now = audioCtx.currentTime;
+
+  if (kind === "heal") {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, i) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + i * 0.06);
+      gain.gain.setValueAtTime(state.volume * 0.24, now + i * 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.2);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now + i * 0.06);
+      osc.stop(now + i * 0.06 + 0.22);
+    });
+  } else if (kind === "shotgun") {
+    // Crisp metallic cocking click-clack
+    [0, 0.085].forEach((offset, i) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "square";
+      osc.frequency.setValueAtTime(i === 0 ? 420 : 620, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(160, now + offset + 0.055);
+      gain.gain.setValueAtTime(state.volume * 0.28, now + offset);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.065);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.07);
+    });
+  } else if (kind === "freeze") {
+    // Icy swoosh + crystalline shimmer chimes
+    const dur = 0.26;
+    const buf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * dur), audioCtx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) {
+      d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.08));
+    }
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = "highpass";
+    filter.frequency.setValueAtTime(3000, now);
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(state.volume * 0.42, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+    src.start(now);
+
+    [1318.5, 1760, 2093].forEach((freq, i) => {
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now + i * 0.045);
+      g.gain.setValueAtTime(state.volume * 0.22, now + i * 0.045);
+      g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.28);
+      osc.connect(g);
+      g.connect(audioCtx.destination);
+      osc.start(now + i * 0.045);
+      osc.stop(now + i * 0.045 + 0.3);
+    });
+  } else if (kind === "missile") {
+    // Overhead jet pass-by whoosh + bomb drop whistle
+    const dur = 0.55;
+    const buf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * dur), audioCtx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) {
+      const env = Math.sin((i / d.length) * Math.PI);
+      d[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(340, now);
+    filter.frequency.exponentialRampToValueAtTime(110, now + dur);
+    filter.Q.setValueAtTime(1.4, now);
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(state.volume * 0.42, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+    src.start(now);
+
+    const whistle = audioCtx.createOscillator();
+    const wGain = audioCtx.createGain();
+    whistle.type = "sine";
+    whistle.frequency.setValueAtTime(1100, now + 0.12);
+    whistle.frequency.exponentialRampToValueAtTime(360, now + 0.52);
+    wGain.gain.setValueAtTime(state.volume * 0.16, now + 0.12);
+    wGain.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
+    whistle.connect(wGain);
+    wGain.connect(audioCtx.destination);
+    whistle.start(now + 0.12);
+    whistle.stop(now + 0.55);
+  }
+}
+
+// Heavy Airstrike Bomb Detonation SFX
+function playExplosionSound() {
+  if (state.volume <= 0) return;
+  ensureAudioContext();
+
+  const now = audioCtx.currentTime;
+  const dur = 0.28;
+  const buf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * dur), audioCtx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) {
+    d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.08));
+  }
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(520, now);
+  filter.frequency.exponentialRampToValueAtTime(90, now + dur);
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(state.volume * 0.75, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioCtx.destination);
+  src.start(now);
+
+  const sub = audioCtx.createOscillator();
+  const sGain = audioCtx.createGain();
+  sub.type = "sine";
+  sub.frequency.setValueAtTime(96, now);
+  sub.frequency.exponentialRampToValueAtTime(28, now + 0.25);
+  sGain.gain.setValueAtTime(state.volume * 0.65, now);
+  sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+  sub.connect(sGain);
+  sGain.connect(audioCtx.destination);
+  sub.start(now);
+  sub.stop(now + 0.28);
+}
+
+// =========================================================================
+// Procedural Arcade Background Music (BGM) with Automatic TTS Ducking
+// =========================================================================
+const BgmPlayer = {
+  isPlaying: false,
+  timerId: null,
+  stepIndex: 0,
+  nextStepTime: 0,
+  masterGain: null,
+  isDucked: false,
+  duckResetTimer: null,
+  tempoBpm: 124,
+  // 4-bar minor adventure progression: Am -> F -> C -> G (MIDI frequencies in Hz)
+  bassNotes: [
+    110.0, 0, 110.0, 130.81, 110.0, 0, 164.81, 0,
+    87.31, 0, 87.31, 110.0,  87.31, 0, 130.81, 0,
+    130.81, 0, 130.81, 164.81, 130.81, 0, 196.0, 0,
+    98.0, 0, 98.0, 123.47,   98.0, 0, 146.83, 0
+  ],
+  leadNotes: [
+    440.0, 0, 523.25, 0, 659.25, 0, 587.33, 523.25,
+    349.23, 0, 440.0, 0, 523.25, 0, 440.0, 0,
+    523.25, 0, 659.25, 0, 783.99, 0, 659.25, 523.25,
+    392.0, 0, 493.88, 0, 587.33, 0, 493.88, 0
+  ],
+
+  ensureBus() {
+    ensureAudioContext();
+    if (!this.masterGain) {
+      this.masterGain = audioCtx.createGain();
+      this.masterGain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+      this.masterGain.connect(audioCtx.destination);
+    }
+  },
+
+  targetGainValue() {
+    if (!state.bgmEnabled || state.volume <= 0 || !this.isPlaying) return 0.0001;
+    const base = state.volume * 0.22;
+    return this.isDucked ? base * 0.22 : base;
+  },
+
+  updateVolume() {
+    if (!this.masterGain || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    this.masterGain.gain.setTargetAtTime(this.targetGainValue(), now, 0.06);
+  },
+
+  duckForSpeech(durationMs = 1800) {
+    this.isDucked = true;
+    this.updateVolume();
+    clearTimeout(this.duckResetTimer);
+    this.duckResetTimer = setTimeout(() => {
+      this.isDucked = false;
+      this.updateVolume();
+    }, durationMs);
+  },
+
+  releaseDuck() {
+    clearTimeout(this.duckResetTimer);
+    this.isDucked = false;
+    this.updateVolume();
+  },
+
+  scheduleStep(step, t) {
+    const stepDur = 60 / this.tempoBpm / 2; // 8th-note steps
+
+    // Kick drum on beat 1 & 3 (steps 0, 4, 8, 12...)
+    if (step % 4 === 0) {
+      const kickOsc = audioCtx.createOscillator();
+      const kickGain = audioCtx.createGain();
+      kickOsc.type = "sine";
+      kickOsc.frequency.setValueAtTime(118, t);
+      kickOsc.frequency.exponentialRampToValueAtTime(42, t + 0.09);
+      kickGain.gain.setValueAtTime(0.55, t);
+      kickGain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      kickOsc.connect(kickGain);
+      kickGain.connect(this.masterGain);
+      kickOsc.start(t);
+      kickOsc.stop(t + 0.12);
+    }
+
+    // Soft hi-hat tick on off-beats
+    if (step % 2 === 1) {
+      const hatDur = 0.025;
+      const hatBuf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * hatDur), audioCtx.sampleRate);
+      const d = hatBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) {
+        d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.006));
+      }
+      const hatSrc = audioCtx.createBufferSource();
+      hatSrc.buffer = hatBuf;
+      const hatFilter = audioCtx.createBiquadFilter();
+      hatFilter.type = "highpass";
+      hatFilter.frequency.setValueAtTime(5500, t);
+      const hatGain = audioCtx.createGain();
+      hatGain.gain.setValueAtTime(0.14, t);
+      hatGain.gain.exponentialRampToValueAtTime(0.001, t + hatDur);
+      hatSrc.connect(hatFilter);
+      hatFilter.connect(hatGain);
+      hatGain.connect(this.masterGain);
+      hatSrc.start(t);
+    }
+
+    // Warm bouncy bassline
+    const bassFreq = this.bassNotes[step % this.bassNotes.length];
+    if (bassFreq > 0) {
+      const bOsc = audioCtx.createOscillator();
+      const bFilter = audioCtx.createBiquadFilter();
+      const bGain = audioCtx.createGain();
+      bOsc.type = "triangle";
+      bOsc.frequency.setValueAtTime(bassFreq, t);
+      bFilter.type = "lowpass";
+      bFilter.frequency.setValueAtTime(500, t);
+      bGain.gain.setValueAtTime(0.42, t);
+      bGain.gain.exponentialRampToValueAtTime(0.001, t + stepDur * 0.92);
+      bOsc.connect(bFilter);
+      bFilter.connect(bGain);
+      bGain.connect(this.masterGain);
+      bOsc.start(t);
+      bOsc.stop(t + stepDur);
+    }
+
+    // Light plucky arcade melody (low-pass filtered so vocals/TTS stay crystal clear)
+    const leadFreq = this.leadNotes[step % this.leadNotes.length];
+    if (leadFreq > 0) {
+      const lOsc = audioCtx.createOscillator();
+      const lFilter = audioCtx.createBiquadFilter();
+      const lGain = audioCtx.createGain();
+      lOsc.type = "square";
+      lOsc.frequency.setValueAtTime(leadFreq, t);
+      lFilter.type = "lowpass";
+      lFilter.frequency.setValueAtTime(1450, t);
+      lGain.gain.setValueAtTime(0.11, t);
+      lGain.gain.exponentialRampToValueAtTime(0.001, t + stepDur * 0.78);
+      lOsc.connect(lFilter);
+      lFilter.connect(lGain);
+      lGain.connect(this.masterGain);
+      lOsc.start(t);
+      lOsc.stop(t + stepDur * 0.85);
+    }
+  },
+
+  start() {
+    if (!state.bgmEnabled || state.volume <= 0 || state.visualMode !== "game") return;
+    this.ensureBus();
+    if (this.isPlaying) {
+      this.updateVolume();
+      return;
+    }
+    this.isPlaying = true;
+    this.stepIndex = 0;
+    this.nextStepTime = audioCtx.currentTime + 0.05;
+    this.updateVolume();
+
+    const stepDur = 60 / this.tempoBpm / 2;
+    this.timerId = setInterval(() => {
+      if (!this.isPlaying || !audioCtx) return;
+      while (this.nextStepTime < audioCtx.currentTime + 0.18) {
+        this.scheduleStep(this.stepIndex, this.nextStepTime);
+        this.nextStepTime += stepDur;
+        this.stepIndex = (this.stepIndex + 1) % 32;
+      }
+    }, 60);
+  },
+
+  stop() {
+    this.isPlaying = false;
+    if (this.timerId) {
+      clearInterval(this.timerId);
+      this.timerId = null;
+    }
+    if (this.masterGain && audioCtx) {
+      this.masterGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.04);
+    }
+  }
+};
+
+function syncBgmPlayback() {
+  const currentPage = state.history[state.history.length - 1];
+  const shouldPlay =
+    state.bgmEnabled &&
+    state.volume > 0 &&
+    state.visualMode === "game" &&
+    currentPage === "page-game" &&
+    !state.isPaused &&
+    !state.isGameOver &&
+    !state.isCountingDown &&
+    !state.tutorialActive;
+
+  if (shouldPlay) {
+    BgmPlayer.start();
+  } else {
+    BgmPlayer.stop();
+  }
 }
 
 // Heavy thud when zombie breaches defense line
@@ -387,16 +1058,165 @@ function playDamageSound() {
   osc.stop(now + 0.3);
 }
 
-// Speech Synthesis (TTS)
-function speakText(text, lang = "en-US") {
+// Crisp 3-2-1-GO countdown tone
+function playCountdownBeep(isGo = false) {
+  if (state.volume <= 0) return;
+  ensureAudioContext();
+
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = isGo ? "triangle" : "sine";
+  osc.frequency.setValueAtTime(isGo ? 880 : 480, now);
+  if (isGo) {
+    osc.frequency.setValueAtTime(1046.5, now + 0.08);
+  }
+
+  gain.gain.setValueAtTime(state.volume * (isGo ? 0.34 : 0.24), now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + (isGo ? 0.26 : 0.14));
+
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + (isGo ? 0.28 : 0.16));
+}
+
+// =========================================================================
+// Studio American English Pronunciation Engine (Type=2) + Zero-Chinese Fallback
+// =========================================================================
+let activeSpeechAudio = null;
+let speechSeqId = 0;
+let speechFallbackTimer = null;
+
+function stopSpeech() {
+  speechSeqId++;
+  clearTimeout(speechFallbackTimer);
+  if (activeSpeechAudio) {
+    try {
+      activeSpeechAudio.onplay = null;
+      activeSpeechAudio.onended = null;
+      activeSpeechAudio.onerror = null;
+      activeSpeechAudio.pause();
+      activeSpeechAudio.currentTime = 0;
+    } catch (_) {}
+    activeSpeechAudio = null;
+  }
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+  BgmPlayer.releaseDuck();
+}
+
+function pickBestNativeUsVoice() {
+  if (!("speechSynthesis" in window)) return null;
+  const voices = window.speechSynthesis.getVoices() || [];
+  // Strictly block Chinese / Mandarin voices so English NEVER gets a Chinese accent
+  const nativeUs = voices.filter((v) => {
+    const l = (v.lang || "").toLowerCase();
+    const n = (v.name || "").toLowerCase();
+    if (
+      l.startsWith("zh") ||
+      n.includes("chinese") ||
+      n.includes("huihui") ||
+      n.includes("xiaoxiao") ||
+      n.includes("kangkang") ||
+      n.includes("yaoyao") ||
+      n.includes("yunxi")
+    ) {
+      return false;
+    }
+    return l.startsWith("en-us");
+  });
+
+  const preferred = ["jenny", "aria", "guy", "google us", "samantha", "natural", "neural"];
+  for (const kw of preferred) {
+    const found = nativeUs.find((v) => v.name.toLowerCase().includes(kw));
+    if (found) return found;
+  }
+  return nativeUs[0] || null;
+}
+
+function speakWithBrowserTts(text, lang = "en-US") {
   if (!("speechSynthesis" in window) || state.volume <= 0) return;
   window.speechSynthesis.cancel();
 
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = lang;
   utterance.volume = state.volume;
-  utterance.rate = 0.95;
+  utterance.rate = lang.startsWith("en") ? 0.92 : 0.98;
+  if (lang.startsWith("en")) {
+    const usVoice = pickBestNativeUsVoice();
+    if (usVoice) utterance.voice = usVoice;
+  }
+
+  BgmPlayer.duckForSpeech(2000);
+  utterance.onend = () => BgmPlayer.releaseDuck();
+  utterance.onerror = () => BgmPlayer.releaseDuck();
+
   window.speechSynthesis.speak(utterance);
+}
+
+// Primary pronunciation: Studio American English (type=2) with automatic offline fallback
+function speakText(text, lang = "en-US") {
+  if (!text || state.volume <= 0) return;
+  stopSpeech();
+
+  if (!lang.toLowerCase().startsWith("en")) {
+    speakWithBrowserTts(text, lang);
+    return;
+  }
+
+  const seq = speechSeqId;
+  const url = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(text.trim())}&type=2`;
+  const audio = new Audio(url);
+  audio.volume = state.volume;
+  activeSpeechAudio = audio;
+
+  let settled = false;
+  const triggerFallback = () => {
+    if (settled || seq !== speechSeqId) return;
+    settled = true;
+    clearTimeout(speechFallbackTimer);
+    if (activeSpeechAudio === audio) {
+      activeSpeechAudio = null;
+    }
+    speakWithBrowserTts(text, "en-US");
+  };
+
+  audio.onplay = () => {
+    if (seq !== speechSeqId) {
+      try { audio.pause(); } catch (_) {}
+      return;
+    }
+    settled = true;
+    clearTimeout(speechFallbackTimer);
+    BgmPlayer.duckForSpeech(3000);
+  };
+
+  audio.onended = () => {
+    if (seq !== speechSeqId) return;
+    if (activeSpeechAudio === audio) activeSpeechAudio = null;
+    BgmPlayer.releaseDuck();
+  };
+
+  audio.onerror = triggerFallback;
+
+  // If network stalls beyond 2.4s without playing, seamlessly fall back to native US voice
+  speechFallbackTimer = setTimeout(triggerFallback, 2400);
+
+  const playPromise = audio.play();
+  if (playPromise && typeof playPromise.catch === "function") {
+    playPromise.catch(triggerFallback);
+  }
+}
+
+// Warm-preload studio US audio URLs (used for Mode 4's 4 cards so clicking plays immediately)
+function preloadEnglishWordAudio(word) {
+  if (!word) return;
+  try {
+    const a = new Audio(`https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(word.trim())}&type=2`);
+    a.preload = "auto";
+  } catch (_) {}
 }
 
 // =========================================================================
@@ -411,35 +1231,52 @@ const pages = {
 
 const pageGameEl = document.getElementById("page-game");
 const btnBack = document.getElementById("btn-back");
+const btnFinishOriginal = document.getElementById("btn-finish-original");
 const btnPause = document.getElementById("btn-pause");
 const iconPause = document.getElementById("icon-pause");
 const iconPlay = document.getElementById("icon-play");
 const btnSettings = document.getElementById("btn-settings");
-const btnStart = document.getElementById("btn-start");
+const btnModeOriginal = document.getElementById("btn-mode-original");
+const btnModeGame = document.getElementById("btn-mode-game");
+const selectedVisualModePill = document.getElementById("selected-visual-mode-pill");
 const btnHome = document.getElementById("btn-home");
 const btnResumeFromSettings = document.getElementById("btn-resume-from-settings");
 const btnReplayTutorial = document.getElementById("btn-replay-tutorial");
 const volumeSlider = document.getElementById("volume-slider");
 const volumeValueEl = document.getElementById("volume-value");
+const btnBgmToggle = document.getElementById("btn-bgm-toggle");
 const modeButtons = document.querySelectorAll(".mode-btn");
 
 const homeHeroCanvas = document.getElementById("home-hero-canvas");
-const homeHeroGrid = document.getElementById("home-hero-grid");
-const settingsHeroGrid = document.getElementById("settings-hero-grid");
 const survivorCanvas = document.getElementById("survivor-canvas");
 
 // Game HUD & Divider Elements
 const hudWaveText = document.getElementById("hud-wave-text");
 const hudHp = document.getElementById("hud-hp");
+const hudShotgun = document.getElementById("hud-shotgun");
+const hudFreeze = document.getElementById("hud-freeze");
 const hudKills = document.getElementById("hud-kills");
 const dividerModeLabel = document.getElementById("divider-mode-label");
 const dividerLevelBadge = document.getElementById("divider-level-badge");
+const dividerTimer = document.getElementById("divider-timer");
 const dividerStreak = document.getElementById("divider-streak");
 const dividerScore = document.getElementById("divider-score");
 
 // Overlays
+const overlayCountdown = document.getElementById("overlay-countdown");
+const countdownNumberEl = document.getElementById("countdown-number");
+const countdownSubEl = document.getElementById("countdown-sub");
 const overlayPause = document.getElementById("overlay-pause");
 const overlayGameover = document.getElementById("overlay-gameover");
+const gameoverBadge = document.getElementById("gameover-badge");
+const gameoverTitle = document.getElementById("gameover-title");
+const statLabelKills = document.getElementById("stat-label-kills");
+const statLabelWave = document.getElementById("stat-label-wave");
+const statZombieIcon = document.getElementById("stat-zombie-icon");
+const statBestKillsRow = document.getElementById("stat-best-kills-row");
+const statBestKillsVal = document.getElementById("stat-best-kills-val");
+const statNewBestTag = document.getElementById("stat-new-best-tag");
+const statDuration = document.getElementById("stat-duration");
 const btnResume = document.getElementById("btn-resume");
 const btnPauseRestart = document.getElementById("btn-pause-restart");
 const btnRetry = document.getElementById("btn-retry");
@@ -479,58 +1316,25 @@ const choicesArea = document.getElementById("choices-area");
 const choiceCards = document.querySelectorAll(".choice-card");
 
 // =========================================================================
-// Hero Selector UI & Animated Home Hero Showcase
+// Animated Home Student Hero Preview & Visual Mode Sync
 // =========================================================================
 let homePreviewRaf = null;
 let homePreviewTime = 0;
 
-function buildHeroPickers() {
-  const grids = [homeHeroGrid, settingsHeroGrid];
-  grids.forEach((grid) => {
-    if (!grid) return;
-    grid.innerHTML = "";
-    window.SurvivorEngine.HERO_CATALOG.forEach((hero) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "hero-chip";
-      btn.dataset.heroId = hero.id;
-      btn.title = hero.fullName;
+function syncVisualModeUI() {
+  const currentPage = state.history[state.history.length - 1];
+  const isOriginal = state.visualMode === "original";
+  const applyOriginalTheme = isOriginal && currentPage !== "page-home";
 
-      const miniCanvas = document.createElement("canvas");
-      miniCanvas.width = 48;
-      miniCanvas.height = 48;
+  document.body.classList.toggle("theme-original", applyOriginalTheme);
+  pageGameEl.classList.toggle("mode-original", isOriginal);
 
-      const label = document.createElement("span");
-      label.textContent = hero.name;
-
-      btn.appendChild(miniCanvas);
-      btn.appendChild(label);
-      grid.appendChild(btn);
-
-      window.SurvivorEngine.drawHeroPortrait(miniCanvas, hero.id, 0, false);
-
-      btn.addEventListener("click", () => {
-        playKeystrokeSound(false);
-        selectHero(hero.id);
-      });
-    });
-  });
-  syncHeroSelectionUI();
-}
-
-function selectHero(heroId) {
-  state.selectedHero = heroId;
-  window.SurvivorEngine.setHero(heroId);
-  try {
-    localStorage.setItem("word_survivor_hero", heroId);
-  } catch (_) {}
-  syncHeroSelectionUI();
-}
-
-function syncHeroSelectionUI() {
-  document.querySelectorAll(".hero-chip").forEach((chip) => {
-    chip.classList.toggle("selected", chip.dataset.heroId === state.selectedHero);
-  });
+  if (selectedVisualModePill) {
+    selectedVisualModePill.textContent = isOriginal
+      ? "Original Mode · 极简白底"
+      : "当前画面：Game Mode · 打僵尸模式";
+    selectedVisualModePill.classList.toggle("is-original", isOriginal);
+  }
 }
 
 function startHomeHeroAnimation() {
@@ -545,20 +1349,50 @@ function startHomeHeroAnimation() {
     const dt = Math.min(0.05, (ts - last) / 1000);
     last = ts;
     homePreviewTime += dt;
-    window.SurvivorEngine.drawHeroPortrait(homeHeroCanvas, state.selectedHero, homePreviewTime, true);
+    window.SurvivorEngine.drawHeroPortrait(
+      homeHeroCanvas,
+      state.studentProfile.heroId,
+      homePreviewTime,
+      true
+    );
     homePreviewRaf = requestAnimationFrame(tick);
   }
   homePreviewRaf = requestAnimationFrame(tick);
 }
 
 // =========================================================================
-// Initialize Survivor Engine
+// Initialize Survivor Engine & Read Optional Backend Query Params
 // =========================================================================
 window.SurvivorEngine.init(survivorCanvas, {
-  onHudUpdate({ hp, maxHp, kills, wave }) {
+  onHudUpdate({ hp, maxHp, kills, wave, shotgunAmmo = 0, shotgunMaxAmmo = 5, freezeTimer = 0 }) {
     hudWaveText.textContent = `第 ${wave} 波`;
     hudHp.textContent = "♥".repeat(hp) + "♡".repeat(Math.max(0, maxHp - hp));
     hudKills.textContent = String(kills);
+
+    if (hudShotgun) {
+      hudShotgun.classList.toggle("hidden", shotgunAmmo <= 0);
+      if (shotgunAmmo > 0) {
+        hudShotgun.textContent = `散弹 ${shotgunAmmo}/${shotgunMaxAmmo}`;
+      }
+    }
+    if (hudFreeze) {
+      hudFreeze.classList.toggle("hidden", freezeTimer <= 0);
+      if (freezeTimer > 0) {
+        hudFreeze.textContent = `❄️ ${freezeTimer.toFixed(1)}s`;
+      }
+    }
+  },
+  onKill({ kills, isCrit, skipKillSfx }) {
+    if (!skipKillSfx) {
+      playZombieHitSound(isCrit);
+    }
+    updateBestKillsIfHigher(kills);
+  },
+  onSupplyPickup(kind) {
+    playSupplyPickupSound(kind);
+  },
+  onAirstrikeExplosion() {
+    playExplosionSound();
   },
   onDamage() {
     playDamageSound();
@@ -567,7 +1401,21 @@ window.SurvivorEngine.init(survivorCanvas, {
     handleGameOver(kills, wave);
   }
 });
-window.SurvivorEngine.setHero(state.selectedHero);
+
+// Auto-apply student character if passed via URL params (e.g. ?studentId=123&hero=cat&avatar=...)
+(function readInitialStudentParams() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const profile = {};
+    if (params.get("studentId")) profile.studentId = params.get("studentId");
+    if (params.get("studentName")) profile.name = params.get("studentName");
+    if (params.get("hero")) profile.heroId = params.get("hero");
+    if (params.get("avatar")) profile.avatarUrl = params.get("avatar");
+    applyStudentProfile(profile);
+  } catch (_) {
+    applyStudentProfile({});
+  }
+})();
 
 // =========================================================================
 // Interactive Spotlight Onboarding Tutorial ("外暗内亮" + 手把手教)
@@ -647,6 +1495,84 @@ function startTutorial() {
   renderTutorialStep();
 }
 
+// =========================================================================
+// Active Play Duration Timer & Start 3-2-1-GO Countdown
+// =========================================================================
+function updateTimerDisplay() {
+  if (dividerTimer) {
+    dividerTimer.textContent = `⏱ ${formatDuration(state.elapsedMs / 1000)}`;
+  }
+}
+
+function startPlayTimerLoop() {
+  stopPlayTimerLoop();
+  lastTimerTick = performance.now();
+  playTimerInterval = setInterval(() => {
+    const now = performance.now();
+    const dt = now - lastTimerTick;
+    lastTimerTick = now;
+
+    const currentPage = state.history[state.history.length - 1];
+    if (
+      currentPage === "page-game" &&
+      !state.isPaused &&
+      !state.isGameOver &&
+      !state.isCountingDown &&
+      !state.tutorialActive
+    ) {
+      state.elapsedMs += dt;
+      updateTimerDisplay();
+    }
+  }, 200);
+}
+
+function stopPlayTimerLoop() {
+  if (playTimerInterval) {
+    clearInterval(playTimerInterval);
+    playTimerInterval = null;
+  }
+}
+
+function cancelCountdown() {
+  countdownTimers.forEach((id) => clearTimeout(id));
+  countdownTimers = [];
+  state.isCountingDown = false;
+  if (overlayCountdown) overlayCountdown.classList.add("hidden");
+}
+
+function showCountdownStep(text, sub, isGo = false) {
+  countdownNumberEl.textContent = text;
+  countdownSubEl.textContent = sub;
+  countdownNumberEl.style.animation = "none";
+  countdownNumberEl.offsetHeight;
+  countdownNumberEl.style.animation = "";
+  playCountdownBeep(isGo);
+}
+
+function runStartCountdown(onComplete) {
+  cancelCountdown();
+  state.isCountingDown = true;
+  overlayCountdown.classList.remove("hidden");
+  btnPause.classList.add("hidden");
+
+  showCountdownStep("3", "准备开始", false);
+  countdownTimers.push(setTimeout(() => showCountdownStep("2", "集中注意力", false), 650));
+  countdownTimers.push(setTimeout(() => showCountdownStep("1", "即将开始", false), 1300));
+  countdownTimers.push(setTimeout(() => showCountdownStep("GO!", "开始作战!", true), 1950));
+  countdownTimers.push(
+    setTimeout(() => {
+      cancelCountdown();
+      lastTimerTick = performance.now();
+      const currentPage = state.history[state.history.length - 1];
+      if (currentPage === "page-game" && state.visualMode === "game" && !state.isGameOver) {
+        btnPause.classList.remove("hidden");
+      }
+      if (typeof onComplete === "function") onComplete();
+      syncBgmPlayback();
+    }, 2300)
+  );
+}
+
 function endTutorial(completed = true) {
   state.tutorialActive = false;
   tutorialOverlay.classList.add("hidden");
@@ -654,13 +1580,20 @@ function endTutorial(completed = true) {
   choiceCards.forEach((c) => c.classList.remove("tutorial-target"));
   markTutorialCompleted();
 
-  window.SurvivorEngine.exitTutorialMode();
-  btnPause.classList.remove("hidden");
+  window.SurvivorEngine.holdForCountdown();
 
   if (!completed) {
-    // If skipped before killing the tutorial word, immediately load a fresh real question
-    loadQuestion();
+    loadQuestion(null, { silent: true });
   }
+
+  runStartCountdown(() => {
+    window.SurvivorEngine.beginLiveWave();
+    if (completed) {
+      advanceToNextQuestion();
+    } else {
+      replayCurrentQuestionAudio();
+    }
+  });
 }
 
 function renderTutorialStep() {
@@ -796,14 +1729,24 @@ function updateTutorialTypingGuidance() {
 // =========================================================================
 function updateNavigationUI() {
   const currentPage = state.history[state.history.length - 1];
+  const isOriginal = state.visualMode === "original";
 
   Object.entries(pages).forEach(([id, el]) => {
     el.classList.toggle("active", id === currentPage);
   });
 
+  syncVisualModeUI();
+
   btnBack.classList.toggle("hidden", currentPage === "page-home");
   btnSettings.classList.toggle("hidden", currentPage === "page-settings");
-  btnPause.classList.toggle("hidden", currentPage !== "page-game" || state.isGameOver || state.tutorialActive);
+  btnPause.classList.toggle(
+    "hidden",
+    currentPage !== "page-game" || isOriginal || state.isGameOver || state.tutorialActive || state.isCountingDown
+  );
+  btnFinishOriginal.classList.toggle(
+    "hidden",
+    currentPage !== "page-game" || !isOriginal || state.isGameOver
+  );
 
   if (btnResumeFromSettings) {
     btnResumeFromSettings.classList.toggle(
@@ -813,18 +1756,25 @@ function updateNavigationUI() {
   }
 
   if (currentPage === "page-home") {
+    cancelCountdown();
+    stopPlayTimerLoop();
     window.SurvivorEngine.stop();
+    syncBestKillsUI();
     startHomeHeroAnimation();
   } else if (currentPage === "page-game") {
-    window.SurvivorEngine.resize();
-    if (!state.isPaused && !state.isGameOver) {
-      window.SurvivorEngine.resume();
+    lastTimerTick = performance.now();
+    if (!isOriginal) {
+      window.SurvivorEngine.resize();
+      if (!state.isPaused && !state.isGameOver) {
+        window.SurvivorEngine.resume();
+      }
     }
     requestAnimationFrame(() => {
       centerActiveSlot(true);
-      if (state.tutorialActive) renderTutorialStep();
+      if (state.tutorialActive && !isOriginal) renderTutorialStep();
     });
   } else {
+    cancelCountdown();
     if (window.SurvivorEngine.running) {
       window.SurvivorEngine.pause();
     }
@@ -834,10 +1784,9 @@ function updateNavigationUI() {
     overlayPause.classList.add("hidden");
     overlayGameover.classList.add("hidden");
     if (skipRevealToast) skipRevealToast.classList.add("hidden");
-    if ("speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
+    stopSpeech();
   }
+  syncBgmPlayback();
 }
 
 function navigateTo(pageId) {
@@ -868,18 +1817,20 @@ function navigateHome() {
 }
 
 function setPaused(paused) {
-  if (state.isGameOver || state.tutorialActive) return;
+  if (state.isGameOver || state.tutorialActive || state.isCountingDown) return;
   state.isPaused = paused;
+  lastTimerTick = performance.now();
   overlayPause.classList.toggle("hidden", !paused);
   iconPause.classList.toggle("hidden", paused);
   iconPlay.classList.toggle("hidden", !paused);
 
   if (paused) {
     window.SurvivorEngine.pause();
-    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    stopSpeech();
   } else {
     window.SurvivorEngine.resume();
   }
+  syncBgmPlayback();
 }
 
 // =========================================================================
@@ -920,8 +1871,9 @@ function shuffleArray(arr) {
 
 function updateDividerUI() {
   const tier = getWordLengthTier(state.totalAnsweredInRun);
+  const sourceTag = state.vocabSource === "malaysia" ? "大马常用" : `拓展Lv.${state.currentChunkId}`;
   dividerModeLabel.textContent = MODE_LABELS[state.currentMode] || "我的练习";
-  dividerLevelBadge.textContent = `Lv.${state.currentChunkId} · ${tier.label}`;
+  dividerLevelBadge.textContent = `${sourceTag} · ${tier.label}`;
   dividerStreak.textContent = `🔥 ${state.streak} 连击`;
   dividerScore.textContent = `${state.score} 分`;
 }
@@ -955,6 +1907,7 @@ function skipCurrentQuestion() {
     currentPage !== "page-game" ||
     state.isTransitioning ||
     state.isPaused ||
+    state.isCountingDown ||
     state.isGameOver ||
     state.tutorialActive
   ) {
@@ -977,23 +1930,29 @@ function skipCurrentQuestion() {
 // Game Lifecycle & Question Progression
 // =========================================================================
 function startGameMode(mode, options = {}) {
-  const shouldRunTutorial = Boolean(options.forceTutorial) || !hasCompletedTutorial();
+  const isOriginal = state.visualMode === "original";
+  const shouldRunTutorial = !isOriginal && (Boolean(options.forceTutorial) || !hasCompletedTutorial());
 
+  cancelCountdown();
   state.currentMode = mode;
   state.score = 0;
   state.streak = 0;
   state.maxStreak = 0;
+  state.runStartBestKills = state.bestKills;
+  state.elapsedMs = 0;
   state.totalAnsweredInRun = 0;
   state.questionsAnsweredInChunk = 0;
   state.usedWordsInRun = new Set();
   state.missedWords = [];
   state.isPaused = false;
+  state.isCountingDown = false;
   state.isGameOver = false;
   state.isTransitioning = false;
   state.tutorialActive = shouldRunTutorial;
 
   overlayPause.classList.add("hidden");
   overlayGameover.classList.add("hidden");
+  if (skipRevealToast) skipRevealToast.classList.add("hidden");
   iconPause.classList.remove("hidden");
   iconPlay.classList.add("hidden");
 
@@ -1009,15 +1968,36 @@ function startGameMode(mode, options = {}) {
   }
 
   updateDividerUI();
-  window.SurvivorEngine.setHero(state.selectedHero);
-  window.SurvivorEngine.start({ tutorialMode: shouldRunTutorial });
+  updateTimerDisplay();
+  startPlayTimerLoop();
+
+  if (isOriginal) {
+    window.SurvivorEngine.stop();
+    tutorialOverlay.classList.add("hidden");
+    loadQuestion(null, { silent: true });
+    runStartCountdown(() => {
+      replayCurrentQuestionAudio();
+    });
+    return;
+  }
+
+  window.SurvivorEngine.setHero(state.studentProfile.heroId);
+  window.SurvivorEngine.setCustomAvatar(state.studentProfile.avatarUrl);
+  window.SurvivorEngine.start({
+    tutorialMode: shouldRunTutorial,
+    waitForCountdown: !shouldRunTutorial
+  });
 
   if (shouldRunTutorial) {
     loadQuestion(TUTORIAL_WORD);
     startTutorial();
   } else {
     tutorialOverlay.classList.add("hidden");
-    loadQuestion();
+    loadQuestion(null, { silent: true });
+    runStartCountdown(() => {
+      window.SurvivorEngine.beginLiveWave();
+      replayCurrentQuestionAudio();
+    });
   }
 }
 
@@ -1057,16 +2037,24 @@ function handleQuestionComplete() {
   updateDividerUI();
 
   const isCrit = state.streak >= 5;
-  playGunshotAndSuccessSound(isCrit);
-  window.SurvivorEngine.onAnswerCorrect(state.streak);
+  if (state.visualMode === "original") {
+    playSuccessChime(isCrit);
+  } else {
+    // Stage 1 SFX: Revolver or Heavy Shotgun Blast; Stage 2 (Zombie Hit SFX) plays on bullet collision in onKill!
+    const fireResult = window.SurvivorEngine.onAnswerCorrect(state.streak);
+    if (fireResult && fireResult.isShotgun) {
+      playShotgunBlastSound();
+    } else {
+      playGunshotSound(isCrit);
+    }
+  }
 
   if (state.tutorialActive && state.tutorialStep === TUTORIAL_PRACTICE_STEP) {
-    // Celebrate killing the very first tutorial zombie, then launch real wave!
+    // Celebrate killing the very first tutorial zombie, then launch 3-2-1 countdown & real wave!
     tutorialActionRow.innerHTML =
-      '<span class="tutorial-live-badge">🎉 击杀成功！正式尸潮即将开始...</span>';
+      '<span class="tutorial-live-badge">🎉 击杀成功！准备正式倒数开战...</span>';
     setTimeout(() => {
       endTutorial(true);
-      advanceToNextQuestion();
     }, 900);
     return;
   }
@@ -1078,16 +2066,50 @@ function handleQuestionComplete() {
   }, 420);
 }
 
-function handleGameOver(kills, wave) {
+function handleGameOver(kills, wave, isOriginalFinish = false) {
+  cancelCountdown();
+  stopPlayTimerLoop();
+  BgmPlayer.stop();
   state.isGameOver = true;
   state.isPaused = false;
   btnPause.classList.add("hidden");
+  btnFinishOriginal.classList.add("hidden");
   overlayPause.classList.add("hidden");
-  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  stopSpeech();
   if (document.activeElement === mobileInput) mobileInput.blur();
 
-  statKills.textContent = String(kills);
-  statWave.textContent = String(wave);
+  const durationSeconds = Math.floor(state.elapsedMs / 1000);
+  if (statDuration) {
+    statDuration.textContent = formatDuration(durationSeconds);
+  }
+
+  if (isOriginalFinish) {
+    gameoverBadge.textContent = "练习完成";
+    gameoverBadge.classList.add("is-success");
+    gameoverTitle.textContent = "极简模式结算";
+    statLabelKills.textContent = "完成题数";
+    statLabelWave.textContent = "词库等级";
+    statKills.textContent = String(state.totalAnsweredInRun);
+    statWave.textContent = `Lv.${state.currentChunkId}`;
+    if (statZombieIcon) statZombieIcon.classList.add("hidden");
+    if (statBestKillsRow) statBestKillsRow.classList.add("hidden");
+  } else {
+    updateBestKillsIfHigher(kills);
+    const isNewBest = kills > 0 && kills > state.runStartBestKills;
+
+    gameoverBadge.textContent = "防线失守";
+    gameoverBadge.classList.remove("is-success");
+    gameoverTitle.textContent = "本轮特训结算";
+    statLabelKills.textContent = "击杀僵尸";
+    statLabelWave.textContent = "到达波次";
+    statKills.textContent = String(kills);
+    statWave.textContent = String(wave);
+    if (statZombieIcon) statZombieIcon.classList.remove("hidden");
+    if (statBestKillsRow) statBestKillsRow.classList.remove("hidden");
+    if (statBestKillsVal) statBestKillsVal.textContent = String(state.bestKills);
+    if (statNewBestTag) statNewBestTag.classList.toggle("hidden", !isNewBest);
+  }
+
   statStreak.textContent = String(state.maxStreak);
   statScore.textContent = String(state.score);
 
@@ -1122,6 +2144,20 @@ function handleGameOver(kills, wave) {
   }
 
   overlayGameover.classList.remove("hidden");
+
+  emitSessionComplete({
+    studentId: state.studentProfile.studentId,
+    visualMode: state.visualMode,
+    dictationMode: state.currentMode,
+    kills: isOriginalFinish ? 0 : kills,
+    bestKills: state.bestKills,
+    completedCount: state.totalAnsweredInRun,
+    durationSeconds,
+    wave: isOriginalFinish ? state.currentChunkId : wave,
+    score: state.score,
+    maxStreak: state.maxStreak,
+    missedWords: state.missedWords.map((w) => ({ ...w }))
+  });
 }
 
 // =========================================================================
@@ -1137,7 +2173,7 @@ function replayCurrentQuestionAudio() {
   }
 }
 
-function loadQuestion(overrideQuestion = null) {
+function loadQuestion(overrideQuestion = null, options = {}) {
   state.isTransitioning = false;
   state.hadMistakeOnCurrent = false;
 
@@ -1157,7 +2193,7 @@ function loadQuestion(overrideQuestion = null) {
   typingArea.classList.add("hidden");
   choicesArea.classList.add("hidden");
 
-  const shouldSpeakNow = !(state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP);
+  const shouldSpeakNow = !options.silent && !(state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP);
 
   if (state.currentMode === 1) {
     questionTextEl.textContent = q.zh;
@@ -1275,6 +2311,7 @@ function handleTypingKey(key) {
     state.currentMode === 4 ||
     state.isTransitioning ||
     state.isPaused ||
+    state.isCountingDown ||
     state.isGameOver ||
     (state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP)
   ) {
@@ -1316,7 +2353,9 @@ function handleTypingKey(key) {
       updateTutorialTypingGuidance();
       handleQuestionComplete();
     } else {
-      window.SurvivorEngine.onLetterTyped();
+      if (state.visualMode === "game") {
+        window.SurvivorEngine.onLetterTyped();
+      }
       updateTutorialTypingGuidance();
     }
   } else {
@@ -1325,7 +2364,7 @@ function handleTypingKey(key) {
     recordMissedWord(state.currentQuestion);
     updateDividerUI();
 
-    if (!state.tutorialActive) {
+    if (state.visualMode === "game" && !state.tutorialActive) {
       window.SurvivorEngine.onWrongInput();
     }
 
@@ -1348,8 +2387,8 @@ function handleTypingKey(key) {
 function setupMode4Choices(correctQuestion) {
   const tier = getWordLengthTier(state.totalAnsweredInRun);
   const pool =
-    tier.max <= 5
-      ? [...STARTER_SHORT_WORDS, ...state.activePool]
+    state.vocabSource === "malaysia"
+      ? MALAYSIA_CORE_POOL
       : state.activePool;
   const pickedDistractors = pickRandomItems(pool, 3, correctQuestion.en, Math.max(tier.max, 5));
   state.mode4Options = shuffleArray([correctQuestion, ...pickedDistractors]);
@@ -1357,6 +2396,7 @@ function setupMode4Choices(correctQuestion) {
   choiceCards.forEach((card, index) => {
     card.classList.remove("correct", "wrong", "tutorial-target");
     const option = state.mode4Options[index];
+    preloadEnglishWordAudio(option.en);
     const playBtn = card.querySelector(".play-choice-btn");
     const selectBtn = card.querySelector(".select-choice-btn");
 
@@ -1366,13 +2406,13 @@ function setupMode4Choices(correctQuestion) {
 
     playBtn.onclick = (e) => {
       e.stopPropagation();
-      if (state.isPaused || state.isGameOver || (state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP)) return;
+      if (state.isPaused || state.isCountingDown || state.isGameOver || (state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP)) return;
       playKeystrokeSound(false);
       speakText(option.en, "en-US");
     };
 
     selectBtn.onclick = () => {
-      if (state.isTransitioning || state.isPaused || state.isGameOver || (state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP)) {
+      if (state.isTransitioning || state.isPaused || state.isCountingDown || state.isGameOver || (state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP)) {
         return;
       }
       if (option.en === correctQuestion.en) {
@@ -1384,7 +2424,7 @@ function setupMode4Choices(correctQuestion) {
         state.streak = 0;
         recordMissedWord(correctQuestion);
         updateDividerUI();
-        if (!state.tutorialActive) {
+        if (state.visualMode === "game" && !state.tutorialActive) {
           window.SurvivorEngine.onWrongInput();
         }
 
@@ -1446,9 +2486,25 @@ if (window.visualViewport) {
 // =========================================================================
 // Event Listeners
 // =========================================================================
-btnStart.addEventListener("click", () => {
+btnModeOriginal.addEventListener("click", () => {
   playKeystrokeSound(false);
+  state.visualMode = "original";
+  syncVisualModeUI();
   navigateTo("page-modes");
+});
+
+btnModeGame.addEventListener("click", () => {
+  playKeystrokeSound(false);
+  state.visualMode = "game";
+  syncVisualModeUI();
+  navigateTo("page-modes");
+});
+
+btnFinishOriginal.addEventListener("click", () => {
+  playKeystrokeSound(false);
+  if (state.visualMode === "original" && !state.isGameOver) {
+    handleGameOver(0, state.currentChunkId, true);
+  }
 });
 
 btnSettings.addEventListener("click", () => {
@@ -1476,6 +2532,8 @@ btnReplayTutorial.addEventListener("click", () => {
   try {
     localStorage.removeItem(TUTORIAL_STORAGE_KEY);
   } catch (_) {}
+  state.visualMode = "game";
+  syncVisualModeUI();
   const modeToRun = state.history.includes("page-game") ? state.currentMode : 1;
   state.history = ["page-home", "page-modes"];
   startGameMode(modeToRun, { forceTutorial: true });
@@ -1517,11 +2575,30 @@ btnSwitchMode.addEventListener("click", () => {
   updateNavigationUI();
 });
 
+function syncBgmToggleUI() {
+  if (!btnBgmToggle) return;
+  btnBgmToggle.classList.toggle("active", state.bgmEnabled);
+  btnBgmToggle.setAttribute("aria-checked", state.bgmEnabled ? "true" : "false");
+}
+
 volumeSlider.addEventListener("input", (e) => {
   state.volume = parseFloat(e.target.value);
   volumeValueEl.textContent = `${Math.round(state.volume * 100)}%`;
+  BgmPlayer.updateVolume();
   playKeystrokeSound(false);
 });
+
+if (btnBgmToggle) {
+  btnBgmToggle.addEventListener("click", () => {
+    state.bgmEnabled = !state.bgmEnabled;
+    try {
+      localStorage.setItem("word_survivor_bgm", state.bgmEnabled ? "1" : "0");
+    } catch (_) {}
+    syncBgmToggleUI();
+    playKeystrokeSound(false);
+    syncBgmPlayback();
+  });
+}
 
 modeButtons.forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -1549,11 +2626,13 @@ window.addEventListener("keydown", (e) => {
 
   if (e.key === "Escape") {
     e.preventDefault();
-    setPaused(!state.isPaused);
+    if (state.visualMode === "game") {
+      setPaused(!state.isPaused);
+    }
     return;
   }
 
-  if (state.isPaused) return;
+  if (state.isPaused || state.isCountingDown) return;
 
   if (e.key === "Tab") {
     e.preventDefault();
@@ -1588,12 +2667,20 @@ window.addEventListener("keydown", (e) => {
 // Auto-pause real-time zombie horde when user leaves tab
 document.addEventListener("visibilitychange", () => {
   const currentPage = state.history[state.history.length - 1];
-  if (document.hidden && currentPage === "page-game" && !state.isGameOver && !state.isPaused && !state.tutorialActive) {
+  if (
+    document.hidden &&
+    currentPage === "page-game" &&
+    state.visualMode === "game" &&
+    !state.isGameOver &&
+    !state.isPaused &&
+    !state.tutorialActive
+  ) {
     setPaused(true);
   }
 });
 
 // Initialize UI
 updateDeviceHint();
-buildHeroPickers();
+syncBgmToggleUI();
+syncVisualModeUI();
 updateNavigationUI();

@@ -29,7 +29,527 @@
   }
 
   // -----------------------------------------------------------------------
-  // Draw any of the 6 Survivor.io heroes from design example/
+  // Reference-Matched Weapon & Supply Vector Renderers (Zero White Boxes)
+  // -----------------------------------------------------------------------
+
+  // 1. Survivor.io Revolver Pistol (design example/162942.png)
+  function drawRevolverWeapon(ctx, x, y, scale = 0.78, angle = 0, chargeGlow = 0, muzzleFlash = 0) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.scale(scale, scale);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+
+    // Back hammer
+    ctx.fillStyle = "#94a3b8";
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(-10, -8);
+    ctx.lineTo(-16, -13);
+    ctx.lineTo(-12, -4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Trigger guard
+    ctx.fillStyle = "#64748b";
+    roundRectPath(ctx, -4, 2, 14, 9, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Brown curved revolver grip + gold bottom cap + gold rivet
+    ctx.fillStyle = "#92400e";
+    ctx.beginPath();
+    ctx.moveTo(-13, -1);
+    ctx.quadraticCurveTo(-5, -3, -3, 15);
+    ctx.lineTo(-16, 17);
+    ctx.quadraticCurveTo(-18, 6, -13, -1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#f59e0b";
+    roundRectPath(ctx, -16.5, 13.5, 14, 4.5, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#facc15";
+    ctx.strokeStyle = "#b45309";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(-9.5, 4.5, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Metallic barrel + tiny front sight
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 3.2;
+    ctx.fillStyle = "#cbd5e1";
+    roundRectPath(ctx, 12, -11, 14, 13, 3);
+    ctx.fill();
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillRect(13, -4, 12, 5);
+    roundRectPath(ctx, 12, -11, 14, 13, 3);
+    ctx.stroke();
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.beginPath();
+    ctx.arc(22, -12, 2.5, Math.PI, 0);
+    ctx.fill();
+    ctx.stroke();
+
+    // Chunky Revolver Cylinder
+    ctx.fillStyle = "#cbd5e1";
+    roundRectPath(ctx, -6, -13, 21, 18, 4);
+    ctx.fill();
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillRect(-5, -4, 19, 8);
+    roundRectPath(ctx, -6, -13, 21, 18, 4);
+    ctx.stroke();
+
+    // Twin Glowing Orange-Gold Cylinder Slots
+    [-9.5, -2.5].forEach((sy) => {
+      ctx.fillStyle = chargeGlow > 0 ? "#22c55e" : "#f97316";
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 1.8;
+      roundRectPath(ctx, -2, sy, 12, 4.4, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = chargeGlow > 0 ? "#bbf7d0" : "#fde047";
+      ctx.fillRect(0, sy + 1.1, 8, 2);
+    });
+
+    if (chargeGlow > 0) {
+      ctx.fillStyle = `rgba(74, 222, 128, ${Math.min(0.85, chargeGlow * 2.5)})`;
+      ctx.beginPath();
+      ctx.arc(27, -4.5, 4 + chargeGlow * 8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (muzzleFlash > 0) {
+      ctx.fillStyle = "#fef08a";
+      ctx.strokeStyle = "#f97316";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(27, -4.5);
+      ctx.lineTo(41, -16);
+      ctx.lineTo(35, -6);
+      ctx.lineTo(49, -4.5);
+      ctx.lineTo(35, -1);
+      ctx.lineTo(41, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  // 2. Survivor.io Double-Barrel Shotgun (design example/163003.png)
+  function drawShotgunWeapon(ctx, x, y, scale = 0.88, angle = 0, chargeGlow = 0, muzzleFlash = 0) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.scale(scale, scale);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 3;
+
+    // Orange Wooden Grip
+    ctx.fillStyle = "#ea580c";
+    roundRectPath(ctx, -8, 4, 8, 12, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Angled Orange-Amber Wooden Stock
+    ctx.fillStyle = "#f59e0b";
+    ctx.beginPath();
+    ctx.moveTo(-25, 0);
+    ctx.lineTo(-9, -3);
+    ctx.lineTo(-9, 9);
+    ctx.lineTo(-26, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#fde047";
+    ctx.fillRect(-23, 1, 12, 2.2);
+
+    // Stacked Silver-Steel Barrels
+    ctx.fillStyle = "#cbd5e1";
+    roundRectPath(ctx, 4, -10, 29, 6.5, 2);
+    ctx.fill();
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(5, -9, 27, 2);
+    roundRectPath(ctx, 4, -10, 29, 6.5, 2);
+    ctx.stroke();
+
+    ctx.fillStyle = "#94a3b8";
+    roundRectPath(ctx, 4, -3.5, 28, 6.2, 2);
+    ctx.fill();
+    ctx.fillStyle = "#e2e8f0";
+    ctx.fillRect(5, -2.5, 26, 1.8);
+    roundRectPath(ctx, 4, -3.5, 28, 6.2, 2);
+    ctx.stroke();
+
+    // Front sight
+    ctx.fillStyle = "#64748b";
+    ctx.fillRect(28, -12.5, 4, 2.5);
+    ctx.strokeRect(28, -12.5, 4, 2.5);
+
+    // Dark Slate Receiver
+    ctx.fillStyle = "#475569";
+    roundRectPath(ctx, -11, -9.5, 18, 16, 3.5);
+    ctx.fill();
+    ctx.fillStyle = "#64748b";
+    ctx.fillRect(-9, -8, 14, 3);
+    roundRectPath(ctx, -11, -9.5, 18, 16, 3.5);
+    ctx.stroke();
+
+    if (chargeGlow > 0) {
+      ctx.fillStyle = `rgba(250, 204, 21, ${Math.min(0.85, chargeGlow * 2.5)})`;
+      ctx.beginPath();
+      ctx.arc(34, -4, 5 + chargeGlow * 9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (muzzleFlash > 0) {
+      ctx.fillStyle = "#fef08a";
+      ctx.strokeStyle = "#f97316";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(34, -4);
+      ctx.lineTo(54, -20);
+      ctx.lineTo(45, -7);
+      ctx.lineTo(63, -4);
+      ctx.lineTo(45, 3);
+      ctx.lineTo(54, 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  // 3. Cyan Snowflake Frost Bomb (design example/202631.png — standalone, no white box)
+  function drawFreezeBombSprite(ctx, x, y, scale = 1) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 2.8;
+
+    // Curling Frost Vapor/Fuse
+    ctx.fillStyle = "#38bdf8";
+    ctx.beginPath();
+    ctx.moveTo(-3, -20);
+    ctx.quadraticCurveTo(-5, -29, 5, -33);
+    ctx.quadraticCurveTo(9, -31, 4, -26);
+    ctx.quadraticCurveTo(1, -24, 3, -20);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Bottom Cyan Rim
+    ctx.fillStyle = "#0891b2";
+    roundRectPath(ctx, -13, 13, 26, 7, 3.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing Aqua-Cyan Orb
+    ctx.fillStyle = "#22d3ee";
+    ctx.beginPath();
+    ctx.arc(0, 0, 18, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, 17, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = "#06b6d4";
+    ctx.beginPath();
+    ctx.arc(6, 2, 17, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#22d3ee";
+    ctx.beginPath();
+    ctx.arc(-2, -1, 14, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Top White Ice Scallop Collar
+    ctx.fillStyle = "#e0f2fe";
+    ctx.beginPath();
+    ctx.moveTo(-19, -18);
+    ctx.lineTo(19, -18);
+    ctx.lineTo(19, -10);
+    ctx.quadraticCurveTo(12, -5, 6, -10);
+    ctx.quadraticCurveTo(0, -4, -6, -10);
+    ctx.quadraticCurveTo(-13, -5, -19, -10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Bottom White Ice Scallop Base
+    ctx.fillStyle = "#bae6fd";
+    ctx.beginPath();
+    ctx.moveTo(-19, 18);
+    ctx.lineTo(19, 18);
+    ctx.lineTo(19, 9);
+    ctx.quadraticCurveTo(11, 5, 5, 11);
+    ctx.quadraticCurveTo(0, 15, -5, 11);
+    ctx.quadraticCurveTo(-12, 5, -19, 9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 18, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Top Neck Ring
+    ctx.fillStyle = "#22d3ee";
+    roundRectPath(ctx, -10, -22, 20, 7.5, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glossy Highlight
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.ellipse(-11.5, -2.5, 2.2, 4.5, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Center 6-Point Snowflake
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 3.2;
+    for (let a = 0; a < 3; a++) {
+      const ang = (a * Math.PI) / 3;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ang) * -8, Math.sin(ang) * -8);
+      ctx.lineTo(Math.cos(ang) * 8, Math.sin(ang) * 8);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = "#f0f9ff";
+    ctx.lineWidth = 1.9;
+    for (let a = 0; a < 3; a++) {
+      const ang = (a * Math.PI) / 3;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ang) * -7.5, Math.sin(ang) * -7.5);
+      ctx.lineTo(Math.cos(ang) * 7.5, Math.sin(ang) * 7.5);
+      ctx.stroke();
+    }
+
+    // Twin Diamond Sparkles
+    [-11.5, 11.5].forEach((sx) => {
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "#111111";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(sx, -3.5);
+      ctx.lineTo(sx + 2.2, 0);
+      ctx.lineTo(sx, 3.5);
+      ctx.lineTo(sx - 2.2, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    ctx.restore();
+  }
+
+  // 4. Yellow-Band Cartoon Hazard Bomb (design example/165005.png)
+  function drawHazardBombSprite(ctx, x, y, scale = 1, angle = 0) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.scale(scale, scale);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 2.8;
+
+    // Tail Fins
+    ctx.fillStyle = "#52525b";
+    ctx.beginPath();
+    ctx.moveTo(-6, -14);
+    ctx.lineTo(-15, -24);
+    ctx.lineTo(-11, -30);
+    ctx.lineTo(-3, -24);
+    ctx.lineTo(3, -24);
+    ctx.lineTo(11, -30);
+    ctx.lineTo(15, -24);
+    ctx.lineTo(6, -14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#71717a";
+    roundRectPath(ctx, -2.5, -28, 5, 13, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Gunmetal Body + Bright Yellow Hazard Band
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 15, 20, 0, 0, Math.PI * 2);
+    ctx.clip();
+
+    ctx.fillStyle = "#52525b";
+    ctx.fillRect(-18, -22, 36, 48);
+    ctx.fillStyle = "#3f3f46";
+    ctx.fillRect(5, -22, 15, 48);
+
+    ctx.fillStyle = "#facc15";
+    ctx.fillRect(-18, -8, 36, 18);
+    ctx.fillStyle = "#eab308";
+    ctx.fillRect(6, -8, 14, 18);
+
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-18, -8);
+    ctx.lineTo(18, -8);
+    ctx.moveTo(-18, 10);
+    ctx.lineTo(18, 10);
+    ctx.stroke();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.ellipse(-9.5, -11, 2.2, 4.5, 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(-12, -5, 2.8, 11);
+    ctx.restore();
+
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 15, 20, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Trefoil Hazard Emblem
+    ctx.save();
+    ctx.translate(0, 1);
+    ctx.fillStyle = "#27272a";
+    for (let i = 0; i < 3; i++) {
+      const a0 = -Math.PI / 2 + (i * Math.PI * 2) / 3 - 0.42;
+      const a1 = a0 + 0.84;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, 7.2, a0, a1);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = "#facc15";
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#27272a";
+    ctx.beginPath();
+    ctx.arc(0, 0, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  // 5. Sleek Heavy Bomber Ground Shadow (glides across road surface)
+  function drawBomberSilhouettePath(ctx, s) {
+    ctx.beginPath();
+    ctx.moveTo(95 * s, 0);
+    ctx.quadraticCurveTo(75 * s, -12 * s, 32 * s, -14 * s);
+    ctx.lineTo(-18 * s, -98 * s);
+    ctx.lineTo(-42 * s, -94 * s);
+    ctx.lineTo(-22 * s, -34 * s);
+    ctx.lineTo(-68 * s, -12 * s);
+    ctx.lineTo(-92 * s, -36 * s);
+    ctx.lineTo(-104 * s, -32 * s);
+    ctx.lineTo(-88 * s, 0);
+    ctx.lineTo(-104 * s, 32 * s);
+    ctx.lineTo(-92 * s, 36 * s);
+    ctx.lineTo(-68 * s, 12 * s);
+    ctx.lineTo(-22 * s, 34 * s);
+    ctx.lineTo(-42 * s, 94 * s);
+    ctx.lineTo(-18 * s, 98 * s);
+    ctx.lineTo(32 * s, 14 * s);
+    ctx.quadraticCurveTo(75 * s, 12 * s, 95 * s, 0);
+    ctx.closePath();
+  }
+
+  function drawBomberGroundShadow(ctx, bs, entityScale) {
+    ctx.save();
+    ctx.translate(bs.x, bs.y);
+    ctx.scale(1.18 * entityScale, 0.92 * entityScale);
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
+    drawBomberSilhouettePath(ctx, 1.07);
+    ctx.fill();
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.34)";
+    drawBomberSilhouettePath(ctx, 1.0);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  // 6. Standalone Glossy Red Heart Pickup (zero white box)
+  function drawHeartPickupSprite(ctx, x, y, scale = 1) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+
+    ctx.fillStyle = "#ef4444";
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 14);
+    ctx.bezierCurveTo(-18, 4, -19, -12, -8, -14);
+    ctx.bezierCurveTo(-2, -15, 0, -9, 0, -7);
+    ctx.bezierCurveTo(0, -9, 2, -15, 8, -14);
+    ctx.bezierCurveTo(19, -12, 18, 4, 0, 14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#fecdd3";
+    ctx.beginPath();
+    ctx.ellipse(-7, -7, 3.4, 2.2, -0.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Standalone Floating Supply Drop (soft colored glow aura, zero white boxes!)
+  function drawFloatingSupply(ctx, d, time, entityScale) {
+    const pulse = (1 + Math.sin(time * 9) * 0.06) * entityScale;
+    const auraColor =
+      d.kind === "heal"
+        ? "rgba(244, 63, 94, 0.28)"
+        : d.kind === "shotgun"
+        ? "rgba(250, 204, 21, 0.32)"
+        : d.kind === "freeze"
+        ? "rgba(34, 211, 238, 0.32)"
+        : "rgba(250, 204, 21, 0.32)";
+
+    ctx.save();
+    ctx.fillStyle = auraColor;
+    ctx.beginPath();
+    ctx.arc(d.x, d.y, 22 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (d.kind === "heal") drawHeartPickupSprite(ctx, d.x, d.y, 0.9 * pulse);
+    else if (d.kind === "shotgun") drawShotgunWeapon(ctx, d.x - 4, d.y + 2, 0.8 * pulse, -0.22);
+    else if (d.kind === "freeze") drawFreezeBombSprite(ctx, d.x, d.y + 3, 0.82 * pulse);
+    else if (d.kind === "missile") drawHazardBombSprite(ctx, d.x, d.y, 0.76 * pulse, 0.38);
+    ctx.restore();
+  }
+
+  // -----------------------------------------------------------------------
+  // Draw any of the 6 Survivor.io heroes (or a backend-supplied custom avatar)
   // Centered at (0, 0), nominal height ~56px before scaling
   // -----------------------------------------------------------------------
   function drawHeroSprite(ctx, heroId, opts = {}) {
@@ -40,9 +560,12 @@
       muzzleFlash = 0,
       chargeGlow = 0,
       hitFlash = 0,
+      healGlow = 0,
+      hasShotgun = false,
       showWeapon = true,
       showShadow = true,
-      aimAngle = 0
+      aimAngle = 0,
+      customAvatarImg = null
     } = opts;
 
     const bob = Math.sin(time * 6.5) * 2.1;
@@ -53,6 +576,14 @@
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
 
+    // Soft Healing Aura
+    if (healGlow > 0) {
+      ctx.fillStyle = `rgba(74, 222, 128, ${Math.min(0.42, healGlow * 0.45)})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, 34, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     // Ground Oval Shadow
     if (showShadow) {
       ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
@@ -61,21 +592,29 @@
       ctx.fill();
     }
 
-    // Two Pointy Chibi Black Legs
-    ctx.fillStyle = "#111111";
-    ctx.beginPath();
-    ctx.moveTo(-10, 14);
-    ctx.lineTo(-7, 25);
-    ctx.lineTo(-2, 16);
-    ctx.moveTo(4, 16);
-    ctx.lineTo(8, 25);
-    ctx.lineTo(12, 14);
-    ctx.fill();
+    // If backend supplied a custom student character image, draw it cleanly inside hero bounds
+    if (customAvatarImg && customAvatarImg.complete && customAvatarImg.naturalWidth > 0) {
+      const maxDim = 54;
+      const ratio = Math.min(maxDim / customAvatarImg.naturalWidth, maxDim / customAvatarImg.naturalHeight);
+      const dw = customAvatarImg.naturalWidth * ratio;
+      const dh = customAvatarImg.naturalHeight * ratio;
+      ctx.drawImage(customAvatarImg, -dw / 2, 24 - dh, dw, dh);
+    } else {
+      // Two Pointy Chibi Black Legs
+      ctx.fillStyle = "#111111";
+      ctx.beginPath();
+      ctx.moveTo(-10, 14);
+      ctx.lineTo(-7, 25);
+      ctx.lineTo(-2, 16);
+      ctx.moveTo(4, 16);
+      ctx.lineTo(8, 25);
+      ctx.lineTo(12, 14);
+      ctx.fill();
 
-    ctx.strokeStyle = "#111111";
-    ctx.lineWidth = 3.5;
+      ctx.strokeStyle = "#111111";
+      ctx.lineWidth = 3.5;
 
-    if (heroId === "goggles") {
+      if (heroId === "goggles") {
       // 1. Goggle Survivor (Screenshot 111151)
       ctx.fillStyle = "#272226";
       roundRectPath(ctx, -24, -6, 12, 22, 5);
@@ -485,48 +1024,15 @@
       ctx.fill();
       ctx.stroke();
     }
+    } // end built-in vector hero branch
 
-    // Weapon (Stylized Blaster on right side)
+    // Held Weapon: Exact Survivor.io Revolver or Double-Barrel Shotgun!
     if (showWeapon) {
-      ctx.save();
-      ctx.translate(15, 5);
-      ctx.rotate(aimAngle);
-      ctx.fillStyle = "#3f3f46";
-      ctx.strokeStyle = "#111111";
-      ctx.lineWidth = 3;
-      roundRectPath(ctx, 0, -5, 20, 9.5, 3);
-      ctx.fill();
-      ctx.stroke();
-
-      // Accent Energy Core on Blaster
-      ctx.fillStyle = chargeGlow > 0 ? "#4ade80" : "#facc15";
-      ctx.fillRect(5, -2.5, 7, 4.5);
-
-      // Subtle charge spark when player types correct letters
-      if (chargeGlow > 0) {
-        ctx.fillStyle = `rgba(74, 222, 128, ${Math.min(0.85, chargeGlow * 2.5)})`;
-        ctx.beginPath();
-        ctx.arc(21, 0, 4 + chargeGlow * 8, 0, Math.PI * 2);
-        ctx.fill();
+      if (hasShotgun) {
+        drawShotgunWeapon(ctx, 21, 5, 0.85, aimAngle, chargeGlow, muzzleFlash);
+      } else {
+        drawRevolverWeapon(ctx, 21, 7, 0.76, aimAngle, chargeGlow, muzzleFlash);
       }
-
-      // Comic Spiky Muzzle Flash
-      if (muzzleFlash > 0) {
-        ctx.fillStyle = "#fef08a";
-        ctx.strokeStyle = "#f97316";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(21, 0);
-        ctx.lineTo(33, -10);
-        ctx.lineTo(28, -2);
-        ctx.lineTo(40, 0);
-        ctx.lineTo(28, 3);
-        ctx.lineTo(33, 10);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.restore();
     }
 
     // Hero Damage Red Flash Overlay
@@ -540,13 +1046,13 @@
   }
 
   // -----------------------------------------------------------------------
-  // Draw Survivor.io Style Zombie (4 variants: normal, cone, helmet, brute)
+  // Draw Survivor.io Style Zombie (4 variants + Frozen Ice Cube Overlay)
   // -----------------------------------------------------------------------
-  function drawZombieSprite(ctx, z, time, isRushing, scale) {
+  function drawZombieSprite(ctx, z, time, isRushing, scale, isFrozen = false) {
     const zScale = scale * (z.type === "brute" ? 1.18 : 1.0);
     const freq = isRushing ? 16 : 7.2;
-    const bob = Math.abs(Math.sin(time * freq + z.phase)) * 4.2;
-    const tilt = Math.sin(time * freq + z.phase) * 0.085;
+    const bob = isFrozen ? 0 : Math.abs(Math.sin(time * freq + z.phase)) * 4.2;
+    const tilt = isFrozen ? 0 : Math.sin(time * freq + z.phase) * 0.085;
 
     ctx.save();
     ctx.translate(z.x, z.y - bob);
@@ -679,8 +1185,26 @@
       ctx.stroke();
     }
 
-    // Rush Alert "!"
-    if (isRushing) {
+    // Semi-transparent Bold-Outlined Ice Block when Frozen
+    if (isFrozen) {
+      ctx.fillStyle = "rgba(103, 232, 249, 0.52)";
+      ctx.strokeStyle = "#0284c7";
+      ctx.lineWidth = 3;
+      roundRectPath(ctx, -24, -26, 45, 50, 9);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "rgba(255, 255, 255, 0.56)";
+      ctx.beginPath();
+      ctx.moveTo(-16, -22);
+      ctx.lineTo(-5, -22);
+      ctx.lineTo(-18, 8);
+      ctx.lineTo(-22, -2);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Rush Alert "!" (suppressed while frozen solid)
+    if (isRushing && !isFrozen) {
       ctx.fillStyle = "#ef4444";
       ctx.strokeStyle = "#ffffff";
       ctx.lineWidth = 3.5;
@@ -712,27 +1236,44 @@
     // Core Gameplay State
     running: false,
     paused: false,
+    waitingCountdown: false,
     gameOver: false,
     tutorialMode: false,
     tutorialRushDemo: false,
     heroId: "goggles",
+    customAvatarUrl: null,
+    customAvatarImg: null,
     maxHp: 3,
     hp: 3,
     kills: 0,
     wave: 1,
     time: 0,
 
-    // FX Timers
+    // FX & Supply Timers
     shakeTime: 0,
     rushTimer: 0,
     heroRecoil: 0,
     muzzleFlash: 0,
     chargeGlow: 0,
     heroHitFlash: 0,
+    healGlow: 0,
     invulnTimer: 0,
     waveBannerTimer: 0,
     waveBannerText: "",
     shockwaves: [],
+
+    // Supply Drop & Power-Up State (14% drop chance on answer-kill)
+    SUPPLY_DROP_CHANCE: 0.14,
+    SHOTGUN_MAX_AMMO: 5,
+    FREEZE_DURATION: 5.0,
+    shotgunAmmo: 0,
+    freezeTimer: 0,
+    freezeWaveR: 0,
+    supplyDrops: [],
+    bomberShadow: null,
+    airstrikeBombs: [],
+    explosions: [],
+    snowflakes: [],
 
     // Entities
     zombies: [],
@@ -747,6 +1288,8 @@
       onHudUpdate: null,
       onDamage: null,
       onKill: null,
+      onSupplyPickup: null,
+      onAirstrikeExplosion: null,
       onGameOver: null
     },
 
@@ -798,10 +1341,34 @@
       }
     },
 
+    setCustomAvatar(url) {
+      if (!url || typeof url !== "string") {
+        this.customAvatarUrl = null;
+        this.customAvatarImg = null;
+        return;
+      }
+      if (this.customAvatarUrl === url && this.customAvatarImg) return;
+      this.customAvatarUrl = url;
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        if (this.customAvatarUrl === url) {
+          this.customAvatarImg = img;
+        }
+      };
+      img.onerror = () => {
+        if (this.customAvatarUrl === url) {
+          this.customAvatarImg = null;
+        }
+      };
+      img.src = url;
+    },
+
     start(options = {}) {
       this.resize();
       this.running = true;
       this.paused = false;
+      this.waitingCountdown = Boolean(options.waitForCountdown);
       this.gameOver = false;
       this.tutorialMode = Boolean(options.tutorialMode);
       this.tutorialRushDemo = false;
@@ -815,8 +1382,17 @@
       this.muzzleFlash = 0;
       this.chargeGlow = 0;
       this.heroHitFlash = 0;
+      this.healGlow = 0;
       this.invulnTimer = 0;
-      this.waveBannerTimer = this.tutorialMode ? 0 : 1.6;
+      this.shotgunAmmo = 0;
+      this.freezeTimer = 0;
+      this.freezeWaveR = 0;
+      this.supplyDrops = [];
+      this.bomberShadow = null;
+      this.airstrikeBombs = [];
+      this.explosions = [];
+      this.snowflakes = [];
+      this.waveBannerTimer = this.tutorialMode || this.waitingCountdown ? 0 : 1.6;
       this.waveBannerText = "第 1 波 · 守住防线!";
       this.zombies = [];
       this.bullets = [];
@@ -827,22 +1403,21 @@
       this.spawnCooldown = 1.4;
 
       if (this.tutorialMode) {
-        // Place one clean showcase zombie in the center-right of the road
+        // Showcase zombie enters naturally from the right edge into view
         const m = this.getLayoutMetrics();
         this.zombies.push({
           id: 1001,
-          x: m.W * 0.64,
+          x: m.W + 26,
           y: m.heroY,
           type: "normal",
           baseSpeed: 20,
           phase: 0,
           isTargeted: true
         });
-      } else {
-        // Seed 3 well-spaced initial zombies so player sees immediate targets without instant panic
-        this.spawnZombie(this.W * 0.64);
-        this.spawnZombie(this.W * 0.80);
-        this.spawnZombie(this.W * 0.94);
+      } else if (!this.waitingCountdown) {
+        // Start with a clean road; first zombie enters strictly from off-screen right edge
+        this.spawnZombie();
+        this.spawnCooldown = 1.8;
       }
 
       this.emitHud();
@@ -850,6 +1425,26 @@
       if (!this.rafId) {
         this.rafId = requestAnimationFrame((ts) => this.loop(ts));
       }
+    },
+
+    beginLiveWave() {
+      this.waitingCountdown = false;
+      this.tutorialMode = false;
+      this.tutorialRushDemo = false;
+      this.rushTimer = 0;
+      this.waveBannerText = "第 1 波 · 守住防线!";
+      this.waveBannerTimer = 1.6;
+      if (this.zombies.length === 0) {
+        this.spawnZombie();
+      }
+      this.spawnCooldown = 1.8;
+    },
+
+    holdForCountdown() {
+      this.waitingCountdown = true;
+      this.tutorialMode = false;
+      this.tutorialRushDemo = false;
+      this.rushTimer = 0;
     },
 
     setTutorialRushDemo(active) {
@@ -866,10 +1461,9 @@
       this.rushTimer = 0;
       this.waveBannerText = "第 1 波 · 正式开始!";
       this.waveBannerTimer = 1.8;
-      this.spawnCooldown = 1.2;
-      // Gently seed upcoming zombies on the right edge
-      this.spawnZombie(this.W * 0.78);
-      this.spawnZombie(this.W * 0.95);
+      // Spawn upcoming zombie strictly from off-screen right edge
+      this.spawnZombie();
+      this.spawnCooldown = 1.8;
     },
 
     // Return viewport-relative coordinates (inside canvas) for spotlighting canvas elements
@@ -877,7 +1471,11 @@
       const m = this.getLayoutMetrics();
       if (kind === "zombie") {
         const target = this.zombies[0];
-        const zx = target ? target.x : m.W * 0.64;
+        // Ensure showcase zombie is visible inside frame if player clicked tutorial Next very fast
+        if (target && this.tutorialMode && target.x > m.W * 0.72) {
+          target.x = m.W * 0.66;
+        }
+        const zx = target ? target.x : m.W * 0.66;
         const zy = target ? target.y : m.heroY;
         const boxW = Math.round(92 * m.entityScale);
         const boxH = Math.round(112 * m.entityScale);
@@ -954,47 +1552,185 @@
       this.chargeGlow = 0.22;
     },
 
-    // Completed a full question -> Shoot and kill the closest zombie!
+    // Completed a full question -> Revolver (1 target) or Shotgun (up to 3 targets, 5 shells)
     onAnswerCorrect(streak = 1) {
-      if (!this.running || this.paused || this.gameOver) return;
+      if (!this.running || this.paused || this.gameOver) return { isShotgun: false };
       const m = this.getLayoutMetrics();
 
       if (this.zombies.length === 0) {
-        this.spawnZombie(m.W * 0.74);
+        this.spawnZombie(m.W + 18);
       }
 
-      // Pick zombie closest to the defense line
       this.zombies.sort((a, b) => a.x - b.x);
-      const target = this.zombies[0];
+      const isCrit = streak >= 5;
+      const useShotgun = this.shotgunAmmo > 0 && !this.tutorialMode;
 
+      if (useShotgun) {
+        this.shotgunAmmo = Math.max(0, this.shotgunAmmo - 1);
+        this.heroRecoil = 11.5;
+        this.muzzleFlash = 0.16;
+        this.chargeGlow = 0;
+        this.shakeTime = Math.max(this.shakeTime, 0.14);
+
+        const targets = this.zombies.slice(0, 3);
+        targets.forEach((target) => {
+          this.bullets.push({
+            x: m.heroX + 38 * m.entityScale,
+            y: m.heroY + 2 * m.entityScale,
+            tx: target.x,
+            ty: target.y - 4,
+            targetId: target.id,
+            speed: Math.max(960, m.W * 1.5),
+            isCrit,
+            isShotgun: true,
+            streak
+          });
+        });
+        this.emitHud();
+        return { isShotgun: true };
+      }
+
+      const target = this.zombies[0];
       this.heroRecoil = 7.5;
       this.muzzleFlash = 0.12;
       this.chargeGlow = 0;
 
-      const isCrit = streak >= 5;
       this.bullets.push({
-        x: m.heroX + 26 * m.entityScale,
-        y: m.heroY + 3 * m.entityScale,
+        x: m.heroX + 32 * m.entityScale,
+        y: m.heroY + 2 * m.entityScale,
         tx: target.x,
         ty: target.y - 4,
         targetId: target.id,
         speed: Math.max(920, m.W * 1.45),
         isCrit,
+        isShotgun: false,
         streak
       });
+      return { isShotgun: false };
     },
 
     // Wrong keystroke or wrong Mode 4 card -> Rush penalty!
     onWrongInput() {
       if (!this.running || this.paused || this.gameOver) return;
+      if (this.freezeTimer > 0) return; // Frozen zombies stay immobilized
       this.rushTimer = 0.95;
       this.shakeTime = 0.2;
       if (this.zombies.length === 0) {
-        this.spawnZombie(this.W * 0.85);
+        this.spawnZombie();
       }
     },
 
-    createKillEffects(x, y, isCrit, streak) {
+    maybeSpawnSupplyDrop(x, y) {
+      if (this.tutorialMode || this.gameOver || this.waitingCountdown) return;
+      if (this.supplyDrops.length >= 2) return;
+      if (Math.random() >= this.SUPPLY_DROP_CHANCE) return;
+
+      // Smart weighted pool: only roll "heal" when player is missing HP so drops are never wasted
+      const pool = ["shotgun", "freeze", "missile"];
+      if (this.hp < this.maxHp) {
+        pool.push("heal");
+      }
+      const kind = pool[Math.floor(Math.random() * pool.length)];
+      this.spawnSupplyDrop(kind, x, y);
+    },
+
+    spawnSupplyDrop(kind, x, y) {
+      this.supplyDrops.push({
+        kind,
+        x,
+        y,
+        vx: (Math.random() - 0.5) * 45,
+        vy: -95,
+        age: 0
+      });
+    },
+
+    // Helper for QA/testing deterministic supply triggers
+    triggerSupplyDrop(kind) {
+      if (!this.running || this.gameOver) return;
+      const m = this.getLayoutMetrics();
+      this.spawnSupplyDrop(kind, m.W * 0.5, m.heroY);
+    },
+
+    applySupplyPickup(kind) {
+      const m = this.getLayoutMetrics();
+      if (typeof this.callbacks.onSupplyPickup === "function") {
+        this.callbacks.onSupplyPickup(kind);
+      }
+
+      if (kind === "heal") {
+        if (this.hp < this.maxHp) {
+          this.hp = Math.min(this.maxHp, this.hp + 1);
+        }
+        this.healGlow = 0.9;
+        this.floatingTexts.push({
+          x: m.heroX + 6,
+          y: m.heroY - 36,
+          text: "+1 ♥ 生命回复!",
+          color: "#4ade80",
+          life: 1.15
+        });
+        for (let i = 0; i < 12; i++) {
+          this.particles.push({
+            x: m.heroX + (Math.random() - 0.5) * 32,
+            y: m.heroY + (Math.random() - 0.5) * 32,
+            vx: (Math.random() - 0.5) * 42,
+            vy: -45 - Math.random() * 55,
+            r: 4,
+            color: i % 2 === 0 ? "#4ade80" : "#fb7185",
+            life: 0.72
+          });
+        }
+      } else if (kind === "shotgun") {
+        this.shotgunAmmo = this.SHOTGUN_MAX_AMMO;
+        this.floatingTexts.push({
+          x: m.heroX + 14,
+          y: m.heroY - 38,
+          text: "散弹枪 x5!",
+          color: "#facc15",
+          life: 1.15
+        });
+      } else if (kind === "freeze") {
+        this.freezeTimer = this.FREEZE_DURATION;
+        this.rushTimer = 0;
+        this.freezeWaveR = 16;
+        this.shakeTime = Math.max(this.shakeTime, 0.2);
+        this.snowflakes = [];
+        for (let i = 0; i < 24; i++) {
+          this.snowflakes.push({
+            x: Math.random() * m.W,
+            y: m.roadTop + Math.random() * m.roadHeight,
+            vy: 18 + Math.random() * 24,
+            r: 2.2 + Math.random() * 2.4
+          });
+        }
+        this.floatingTexts.push({
+          x: m.W * 0.52,
+          y: m.roadTop + 42,
+          text: "❄️ 全场冰冻 5 秒!",
+          color: "#67e8f9",
+          life: 1.25
+        });
+      } else if (kind === "missile") {
+        this.bomberShadow = {
+          x: -140,
+          y: m.roadTop + m.roadHeight * 0.5,
+          dropped: false
+        };
+        this.floatingTexts.push({
+          x: m.W * 0.52,
+          y: m.roadTop + 40,
+          text: "☢️ 空袭导弹来袭!",
+          color: "#facc15",
+          life: 1.25
+        });
+      }
+
+      this.emitHud();
+    },
+
+    createKillEffects(x, y, isCrit, streak, options = {}) {
+      const { customLabel = null, allowSupplyDrop = true, skipKillSfx = false } = options;
       this.kills++;
       const newWave = Math.floor(this.kills / 10) + 1;
       if (newWave > this.wave) {
@@ -1003,7 +1739,7 @@
         this.waveBannerTimer = 1.8;
       }
 
-      this.shakeTime = isCrit ? 0.18 : 0.12;
+      this.shakeTime = Math.max(this.shakeTime, isCrit ? 0.18 : 0.12);
 
       const count = isCrit ? 16 : 11;
       for (let i = 0; i < count; i++) {
@@ -1023,12 +1759,11 @@
       this.floatingTexts.push({
         x,
         y: y - 22,
-        text: isCrit ? `CRIT! x${streak}` : "KO!",
-        color: isCrit ? "#fb923c" : "#facc15",
+        text: customLabel || (isCrit ? `CRIT! x${streak}` : "KO!"),
+        color: isCrit || customLabel === "BOOM!" ? "#fb923c" : "#facc15",
         life: 0.78
       });
 
-      // Green EXP Gem bouncing out and magnetizing toward Hero
       this.expGems.push({
         x,
         y,
@@ -1037,9 +1772,13 @@
         age: 0
       });
 
+      if (allowSupplyDrop) {
+        this.maybeSpawnSupplyDrop(x, y);
+      }
+
       this.emitHud();
       if (typeof this.callbacks.onKill === "function") {
-        this.callbacks.onKill({ kills: this.kills, wave: this.wave, isCrit });
+        this.callbacks.onKill({ kills: this.kills, wave: this.wave, isCrit, skipKillSfx });
       }
     },
 
@@ -1049,7 +1788,10 @@
           hp: this.hp,
           maxHp: this.maxHp,
           kills: this.kills,
-          wave: this.wave
+          wave: this.wave,
+          shotgunAmmo: this.shotgunAmmo,
+          shotgunMaxAmmo: this.SHOTGUN_MAX_AMMO,
+          freezeTimer: this.freezeTimer
         });
       }
     },
@@ -1067,8 +1809,22 @@
       if (this.muzzleFlash > 0) this.muzzleFlash = Math.max(0, this.muzzleFlash - dt);
       if (this.chargeGlow > 0) this.chargeGlow = Math.max(0, this.chargeGlow - dt);
       if (this.heroHitFlash > 0) this.heroHitFlash = Math.max(0, this.heroHitFlash - dt);
+      if (this.healGlow > 0) this.healGlow = Math.max(0, this.healGlow - dt);
       if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
       if (this.waveBannerTimer > 0) this.waveBannerTimer = Math.max(0, this.waveBannerTimer - dt);
+
+      if (this.freezeTimer > 0) {
+        this.freezeTimer = Math.max(0, this.freezeTimer - dt);
+        this.emitHud();
+      }
+      if (this.freezeWaveR > 0) {
+        this.freezeWaveR += 780 * dt;
+        if (this.freezeWaveR > m.W * 1.15) this.freezeWaveR = 0;
+      }
+
+      if (this.waitingCountdown) {
+        return;
+      }
 
       if (this.tutorialMode) {
         // Keep showcase zombie visibly animated and safely positioned (never crosses defense line)
@@ -1083,9 +1839,13 @@
             z.x -= 95 * dt;
             if (z.x < minSafeX) z.x = anchorX;
           } else {
-            // Gentle idle step toward center-right
-            const targetX = m.W * 0.64;
-            z.x += (targetX - z.x) * Math.min(1, dt * 4);
+            // Walk smoothly in from right edge to showcase anchor point
+            const targetX = m.W * 0.66;
+            if (z.x > targetX) {
+              z.x = Math.max(targetX, z.x - 165 * dt);
+            } else {
+              z.x += (targetX - z.x) * Math.min(1, dt * 4);
+            }
           }
         }
       } else {
@@ -1108,8 +1868,9 @@
           }
         }
 
-        // Update zombies
-        const speedMult = this.rushTimer > 0 ? 3.4 : 1.0;
+        // Update zombies (frozen = completely immobilized!)
+        const isFrozen = this.freezeTimer > 0;
+        const speedMult = isFrozen ? 0 : this.rushTimer > 0 ? 3.4 : 1.0;
         for (let i = this.zombies.length - 1; i >= 0; i--) {
           const z = this.zombies[i];
           z.isTargeted = z.id === nearestId;
@@ -1161,6 +1922,112 @@
         }
       }
 
+      // Update Floating Supply Drops (bounce out & fly to Hero)
+      for (let i = this.supplyDrops.length - 1; i >= 0; i--) {
+        const d = this.supplyDrops[i];
+        d.age += dt;
+        if (d.age < 0.36) {
+          d.x += d.vx * dt;
+          d.y += d.vy * dt;
+          d.vy += 320 * dt;
+        } else {
+          const dx = m.heroX - d.x;
+          const dy = m.heroY - d.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 24) {
+            this.applySupplyPickup(d.kind);
+            this.supplyDrops.splice(i, 1);
+          } else {
+            const pull = Math.max(540, m.W * 0.95);
+            d.x += (dx / dist) * pull * dt;
+            d.y += (dy / dist) * pull * dt;
+          }
+        }
+      }
+
+      // Update Sleek Bomber Ground Shadow + Dropping Hazard Bombs
+      if (this.bomberShadow) {
+        this.bomberShadow.x += Math.max(520, m.W * 0.78) * dt;
+        if (!this.bomberShadow.dropped && this.bomberShadow.x > m.W * 0.24) {
+          this.bomberShadow.dropped = true;
+          const onScreenZombies = this.zombies.filter((z) => z.x <= m.W + 30);
+          if (onScreenZombies.length > 0) {
+            onScreenZombies.forEach((z, idx) => {
+              this.airstrikeBombs.push({
+                x: z.x - 90,
+                y: -36 - idx * 28,
+                tx: z.x,
+                ty: z.y,
+                targetId: z.id,
+                speed: 540
+              });
+            });
+          } else {
+            // Scenic bombs if road happens to be empty at drop instant
+            [0.45, 0.72].forEach((ratio, idx) => {
+              this.airstrikeBombs.push({
+                x: m.W * ratio - 80,
+                y: -36 - idx * 32,
+                tx: m.W * ratio,
+                ty: m.roadTop + m.roadHeight * (idx === 0 ? 0.4 : 0.65),
+                targetId: null,
+                speed: 540
+              });
+            });
+          }
+        }
+        if (this.bomberShadow.x > m.W + 180) {
+          this.bomberShadow = null;
+        }
+      }
+
+      for (let i = this.airstrikeBombs.length - 1; i >= 0; i--) {
+        const bomb = this.airstrikeBombs[i];
+        const target = bomb.targetId ? this.zombies.find((z) => z.id === bomb.targetId) : null;
+        if (target) {
+          bomb.tx = target.x;
+          bomb.ty = target.y;
+        }
+        const dx = bomb.tx - bomb.x;
+        const dy = bomb.ty - bomb.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 24) {
+          this.explosions.push({ x: bomb.tx, y: bomb.ty, r: 14, life: 0.48 });
+          this.shakeTime = Math.max(this.shakeTime, 0.3);
+          if (typeof this.callbacks.onAirstrikeExplosion === "function") {
+            this.callbacks.onAirstrikeExplosion();
+          }
+          if (target) {
+            const idx = this.zombies.indexOf(target);
+            if (idx !== -1) this.zombies.splice(idx, 1);
+            this.createKillEffects(target.x, target.y, true, 1, {
+              customLabel: "BOOM!",
+              allowSupplyDrop: false,
+              skipKillSfx: true
+            });
+          }
+          this.airstrikeBombs.splice(i, 1);
+        } else {
+          bomb.x += (dx / dist) * bomb.speed * dt;
+          bomb.y += (dy / dist) * bomb.speed * dt;
+        }
+      }
+
+      // Update Cartoon Explosions
+      for (let i = this.explosions.length - 1; i >= 0; i--) {
+        this.explosions[i].r += 145 * dt;
+        this.explosions[i].life -= dt;
+        if (this.explosions[i].life <= 0) this.explosions.splice(i, 1);
+      }
+
+      // Update Snowflakes while frozen
+      if (this.freezeTimer > 0) {
+        this.snowflakes.forEach((sf) => {
+          sf.y += sf.vy * dt;
+          if (sf.y > m.roadBottom) sf.y = m.roadTop;
+        });
+      }
+
       // Update Bullets
       for (let i = this.bullets.length - 1; i >= 0; i--) {
         const b = this.bullets[i];
@@ -1177,10 +2044,15 @@
           if (target) {
             const idx = this.zombies.indexOf(target);
             if (idx !== -1) this.zombies.splice(idx, 1);
-            this.createKillEffects(target.x, target.y, b.isCrit, b.streak);
+            this.createKillEffects(target.x, target.y, b.isCrit || b.isShotgun, b.streak, {
+              customLabel: b.isShotgun ? "BLAST!" : null,
+              allowSupplyDrop: true
+            });
           } else {
-            // Even if target was removed right before hit, still reward effect
-            this.createKillEffects(b.tx, b.ty, b.isCrit, b.streak);
+            this.createKillEffects(b.tx, b.ty, b.isCrit || b.isShotgun, b.streak, {
+              customLabel: b.isShotgun ? "BLAST!" : null,
+              allowSupplyDrop: false
+            });
           }
           this.bullets.splice(i, 1);
         } else {
@@ -1324,8 +2196,14 @@
       ctx.lineWidth = 2.2;
       ctx.strokeRect(defenseX, roadTop, stripW, roadBottom - roadTop);
 
+      // Frost Screen Tint when Frozen
+      if (this.freezeTimer > 0) {
+        ctx.fillStyle = "rgba(34, 211, 238, 0.14)";
+        ctx.fillRect(0, 0, W, H);
+      }
+
       // Rush Red Edge Warning Vignette
-      if (this.rushTimer > 0) {
+      if (this.rushTimer > 0 && this.freezeTimer <= 0) {
         ctx.fillStyle = `rgba(239, 68, 68, ${Math.min(0.22, this.rushTimer * 0.25)})`;
         ctx.fillRect(0, 0, W, H);
       }
@@ -1344,6 +2222,22 @@
 
       this.drawBackground(ctx, m);
 
+      // Sleek Bomber Ground Shadow glides cleanly ON the road surface under characters
+      if (this.bomberShadow) {
+        drawBomberGroundShadow(ctx, this.bomberShadow, m.entityScale);
+      }
+
+      // Red target rings on road under incoming bombs
+      this.airstrikeBombs.forEach((bomb) => {
+        ctx.save();
+        ctx.strokeStyle = "rgba(239, 68, 68, 0.85)";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(bomb.tx, bomb.ty + 14, 18 * m.entityScale, 7 * m.entityScale, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      });
+
       // Compute slight gun aim angle toward nearest zombie
       let aimAngle = 0;
       const nearest = this.zombies.find((z) => z.isTargeted);
@@ -1351,6 +2245,8 @@
         const rawAng = Math.atan2(nearest.y - m.heroY, nearest.x - m.heroX);
         aimAngle = Math.max(-0.35, Math.min(0.35, rawAng));
       }
+
+      const isFrozen = this.freezeTimer > 0;
 
       // Depth-sort hero & zombies by Y coordinate
       const drawQueue = [
@@ -1366,18 +2262,42 @@
               muzzleFlash: this.muzzleFlash,
               chargeGlow: this.chargeGlow,
               hitFlash: this.heroHitFlash,
-              aimAngle
+              healGlow: this.healGlow,
+              hasShotgun: this.shotgunAmmo > 0,
+              aimAngle,
+              customAvatarImg: this.customAvatarImg
             });
             ctx.restore();
           }
         },
         ...this.zombies.map((z) => ({
           y: z.y,
-          fn: () => drawZombieSprite(ctx, z, this.time, this.rushTimer > 0, m.entityScale)
+          fn: () => drawZombieSprite(ctx, z, this.time, this.rushTimer > 0, m.entityScale, isFrozen)
         }))
       ];
       drawQueue.sort((a, b) => a.y - b.y);
       drawQueue.forEach((item) => item.fn());
+
+      // Expanding Cyan Freeze Shockwave
+      if (this.freezeWaveR > 0) {
+        ctx.save();
+        ctx.strokeStyle = "#22d3ee";
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(m.heroX + 80, m.heroY, this.freezeWaveR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Falling Snowflakes while Frozen
+      if (isFrozen) {
+        ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+        this.snowflakes.forEach((sf) => {
+          ctx.beginPath();
+          ctx.arc(sf.x, sf.y, sf.r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
 
       // Defense Breach Shockwaves
       this.shockwaves.forEach((sw) => {
@@ -1409,18 +2329,49 @@
         ctx.restore();
       });
 
+      // Standalone Floating Supply Drops (zero white boxes!)
+      this.supplyDrops.forEach((d) => drawFloatingSupply(ctx, d, this.time, m.entityScale));
+
       // Bullets
       this.bullets.forEach((b) => {
         ctx.save();
         const ang = Math.atan2(b.ty - b.y, b.tx - b.x);
         ctx.translate(b.x, b.y);
         ctx.rotate(ang);
-        ctx.fillStyle = b.isCrit ? "#fb923c" : "#fde047";
+        ctx.fillStyle = b.isShotgun || b.isCrit ? "#fb923c" : "#fde047";
         ctx.strokeStyle = "#111111";
         ctx.lineWidth = 2.5;
         roundRectPath(ctx, -11, -4.5, 22, 9, 4.5);
         ctx.fill();
         ctx.stroke();
+        ctx.restore();
+      });
+
+      // Dropping Yellow-Band Cartoon Hazard Bombs (exact 165005.png!)
+      this.airstrikeBombs.forEach((bomb) => {
+        const ang = Math.atan2(bomb.ty - bomb.y, bomb.tx - bomb.x) - Math.PI / 2;
+        drawHazardBombSprite(ctx, bomb.x, bomb.y, 0.82 * m.entityScale, ang);
+      });
+
+      // Multi-Layer Cartoon Fireball Explosions
+      this.explosions.forEach((ex) => {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, ex.life / 0.48);
+        ctx.fillStyle = "#f97316";
+        ctx.strokeStyle = "#111111";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(ex.x, ex.y, ex.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#facc15";
+        ctx.beginPath();
+        ctx.arc(ex.x, ex.y, ex.r * 0.65, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#fef9c3";
+        ctx.beginPath();
+        ctx.arc(ex.x, ex.y, ex.r * 0.34, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
       });
 
@@ -1512,7 +2463,8 @@
         time: animTime,
         scale,
         showWeapon,
-        showShadow: true
+        showShadow: true,
+        customAvatarImg: this.customAvatarImg
       });
       ctx.restore();
     }
