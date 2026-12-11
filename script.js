@@ -35,7 +35,9 @@ const STARTER_SHORT_WORDS = [
 const TUTORIAL_WORD = { zh: "猫", en: "cat" };
 const TUTORIAL_STORAGE_KEY = "word_survivor_tutorial_v2_done";
 const TUTORIAL_TOTAL_STEPS = 5;
+const TUTORIAL_RUSH_STEP = 2;
 const TUTORIAL_PRACTICE_STEP = 4;
+const MAX_SKIPS_PER_RUN = 5;
 
 // Priority 1: Malaysia KSSR/KSSM/CEFR everyday vocabulary (897 curated words); Priority 2: remaining 100,000-word bank
 const MALAYSIA_CORE_POOL =
@@ -54,10 +56,20 @@ const MODE_LABELS = {
   4: "我的练习 · 听音选词"
 };
 
+const MODE_SHORT_NAMES = {
+  1: "译文+朗读",
+  2: "纯译文拼写",
+  3: "纯盲听拼写",
+  4: "听音选词"
+};
+
+const MAX_HISTORY_RECORDS = 50;
+
 // App State
 const state = {
   history: ["page-home"],
   visualMode: "game", // "original" (minimalist) | "game" (Survivor.io zombie game)
+  practiceTarget: "normal", // "normal" | "rewrite"
   currentMode: 1,
   volume: 0.8,
   bgmEnabled: true,
@@ -81,7 +93,15 @@ const state = {
   slotElements: [],
   isTransitioning: false,
   mode4Options: [],
+  // History & Rewrite Practice State
+  historyTab: "rewrite", // "rewrite" | "records"
+  historyRecords: [],
+  rewriteQueue: [],
+  rewriteCustomWords: null,
+  rewriteSessionWords: [],
+  rewriteSessionIndex: 0,
   // Run Stats
+  currentStage: 1,
   score: 0,
   streak: 0,
   maxStreak: 0,
@@ -90,12 +110,15 @@ const state = {
   elapsedMs: 0,
   hadMistakeOnCurrent: false,
   missedWords: [],
+  skipsUsed: 0,
   isPaused: false,
   isCountingDown: false,
+  isTapFrenzy: false,
   isGameOver: false,
   // Tutorial State
   tutorialActive: false,
-  tutorialStep: 0
+  tutorialStep: 0,
+  tutorialRushTriggered: false
 };
 
 const sessionCompleteListeners = [];
@@ -112,6 +135,156 @@ try {
 function getBestKillsStorageKey() {
   const sid = state.studentProfile.studentId ? String(state.studentProfile.studentId) : "guest";
   return `word_survivor_best_kills_${sid}`;
+}
+
+function getHistoryStorageKey() {
+  const sid = state.studentProfile.studentId ? String(state.studentProfile.studentId) : "guest";
+  return `word_survivor_history_${sid}`;
+}
+
+function getRewriteStorageKey() {
+  const sid = state.studentProfile.studentId ? String(state.studentProfile.studentId) : "guest";
+  return `word_survivor_rewrite_${sid}`;
+}
+
+function loadHistoryAndRewrite() {
+  try {
+    const rawHistory = localStorage.getItem(getHistoryStorageKey());
+    const parsedHistory = rawHistory ? JSON.parse(rawHistory) : [];
+    state.historyRecords = Array.isArray(parsedHistory) ? parsedHistory : [];
+  } catch (_) {
+    state.historyRecords = [];
+  }
+
+  try {
+    const rawRewrite = localStorage.getItem(getRewriteStorageKey());
+    const parsedRewrite = rawRewrite ? JSON.parse(rawRewrite) : [];
+    state.rewriteQueue = Array.isArray(parsedRewrite)
+      ? parsedRewrite.filter((w) => w && typeof w.en === "string" && w.en.trim())
+      : [];
+  } catch (_) {
+    state.rewriteQueue = [];
+  }
+
+  syncHomeRewriteUI();
+}
+
+function saveHistoryRecords() {
+  try {
+    localStorage.setItem(getHistoryStorageKey(), JSON.stringify(state.historyRecords));
+  } catch (_) {}
+}
+
+function saveRewriteQueue() {
+  try {
+    localStorage.setItem(getRewriteStorageKey(), JSON.stringify(state.rewriteQueue));
+  } catch (_) {}
+  syncHomeRewriteUI();
+}
+
+function addWordsToRewriteQueue(words) {
+  if (!Array.isArray(words) || words.length === 0) return;
+  const now = Date.now();
+  words.forEach((w) => {
+    if (!w || !w.en) return;
+    const key = w.en.trim().toLowerCase();
+    if (!key) return;
+    const existing = state.rewriteQueue.find((item) => item.en.toLowerCase() === key);
+    if (existing) {
+      existing.wrongCount = (existing.wrongCount || 1) + 1;
+      existing.lastMissedAt = now;
+      if (w.reason === "skipped") existing.reason = "skipped";
+      if (w.zh) existing.zh = w.zh;
+    } else {
+      state.rewriteQueue.unshift({
+        en: w.en.trim(),
+        zh: w.zh || "",
+        reason: w.reason === "skipped" ? "skipped" : "mistake",
+        wrongCount: 1,
+        lastMissedAt: now
+      });
+    }
+  });
+  saveRewriteQueue();
+}
+
+function removeWordFromRewriteQueue(en) {
+  if (!en) return;
+  const key = en.trim().toLowerCase();
+  const next = state.rewriteQueue.filter((item) => item.en.toLowerCase() !== key);
+  if (next.length !== state.rewriteQueue.length) {
+    state.rewriteQueue = next;
+    saveRewriteQueue();
+  }
+}
+
+function savePracticeRecord(record) {
+  state.historyRecords.unshift({
+    id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: Date.now(),
+    ...record
+  });
+  if (state.historyRecords.length > MAX_HISTORY_RECORDS) {
+    state.historyRecords = state.historyRecords.slice(0, MAX_HISTORY_RECORDS);
+  }
+  saveHistoryRecords();
+}
+
+function formatRecordTimestamp(ts) {
+  try {
+    const d = new Date(ts);
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    const hour = String(d.getHours()).padStart(2, "0");
+    const min = String(d.getMinutes()).padStart(2, "0");
+    return `${month}-${day} ${hour}:${min}`;
+  } catch (_) {
+    return "";
+  }
+}
+
+function syncHomeRewriteUI() {
+  const count = state.rewriteQueue.length;
+  const btnRewrite = document.getElementById("btn-home-rewrite");
+  const countEl = document.getElementById("home-rewrite-count");
+  if (countEl) {
+    countEl.textContent = String(count);
+  }
+  if (btnRewrite) {
+    btnRewrite.classList.toggle("has-pending", count > 0);
+    btnRewrite.title =
+      count > 0
+        ? `有 ${count} 个待重写练习，点击进入历史记录立即重写`
+        : "暂无待重写练习，点击查看历史记录";
+  }
+  syncRewriteBanners();
+}
+
+function getActiveRewriteBatchCount() {
+  if (state.rewriteCustomWords && state.rewriteCustomWords.length > 0) {
+    return state.rewriteCustomWords.length;
+  }
+  return state.rewriteQueue.length;
+}
+
+function syncRewriteBanners() {
+  const isRewrite = state.practiceTarget === "rewrite";
+  const count = getActiveRewriteBatchCount();
+
+  const visualBanner = document.getElementById("visual-rewrite-banner");
+  const visualCount = document.getElementById("visual-rewrite-count");
+  if (visualBanner) {
+    visualBanner.classList.toggle("hidden", !isRewrite || count <= 0);
+  }
+  if (visualCount) {
+    visualCount.textContent = String(count);
+  }
+
+  const modesPill = document.getElementById("modes-rewrite-pill");
+  if (modesPill) {
+    modesPill.classList.toggle("hidden", !isRewrite || count <= 0);
+    modesPill.textContent = `✍️ 重写专项 · ${count} 词`;
+  }
 }
 
 function loadBestKills(backendBest = 0) {
@@ -163,6 +336,10 @@ function applyStudentProfile(profile = {}) {
   window.SurvivorEngine.setHero(state.studentProfile.heroId);
   window.SurvivorEngine.setCustomAvatar(state.studentProfile.avatarUrl);
   loadBestKills(profile.bestKills || 0);
+  loadHistoryAndRewrite();
+  if (Array.isArray(profile.rewriteWords) && profile.rewriteWords.length > 0) {
+    addWordsToRewriteQueue(profile.rewriteWords);
+  }
 
   const badgeEl = document.getElementById("home-student-badge");
   if (badgeEl) {
@@ -171,7 +348,7 @@ function applyStudentProfile(profile = {}) {
     } else if (state.studentProfile.studentId) {
       badgeEl.textContent = `学员 #${state.studentProfile.studentId} · 专属角色已同步`;
     } else {
-      badgeEl.textContent = "英语听写特训 · 双模式选择";
+      badgeEl.textContent = "英语听写特训";
     }
   }
 }
@@ -292,6 +469,31 @@ window.DictationGame = {
       extendedLoadedCount: Object.values(state.loadedChunks).reduce((acc, arr) => acc + arr.length, 0),
       currentSource: state.vocabSource
     };
+  },
+  getHistory() {
+    return state.historyRecords.map((r) => ({ ...r }));
+  },
+  getRewriteQueue() {
+    return state.rewriteQueue.map((w) => ({ ...w }));
+  },
+  setRewriteQueue(words) {
+    if (!Array.isArray(words)) return;
+    state.rewriteQueue = words
+      .filter((w) => w && typeof w.en === "string" && w.en.trim())
+      .map((w) => ({
+        en: w.en.trim(),
+        zh: w.zh || "",
+        reason: w.reason === "skipped" ? "skipped" : "mistake",
+        wrongCount: w.wrongCount || 1,
+        lastMissedAt: w.lastMissedAt || Date.now()
+      }));
+    saveRewriteQueue();
+    if (state.history[state.history.length - 1] === "page-history") {
+      renderHistoryPage();
+    }
+  },
+  openHistory(tab = "rewrite") {
+    openHistoryPage(tab);
   }
 };
 
@@ -310,6 +512,20 @@ function getLetterLength(en) {
   return (en || "").replace(/[^a-zA-Z]/g, "").length;
 }
 
+function getStageWordLengthTier(stage) {
+  const s = Math.max(1, Math.floor(stage || 1));
+  if (s === 1) {
+    return { min: 3, max: 4, label: "3-4字热身" };
+  }
+  if (s <= 3) {
+    return { min: 4, max: 5, label: "4-5字进阶" };
+  }
+  if (s <= 6) {
+    return { min: 5, max: 6, label: "5-6字强化" };
+  }
+  return { min: 3, max: 6, label: "3-6字随机" };
+}
+
 function getWordLengthTier(answeredCount) {
   if (answeredCount < 5) {
     return { min: 2, max: 4, label: "短词热身" };
@@ -326,10 +542,37 @@ function getWordLengthTier(answeredCount) {
   return { min: 3, max: 99, label: "完整词库" };
 }
 
-function pickProgressiveQuestion() {
-  const tier = getWordLengthTier(state.totalAnsweredInRun);
+function getActiveWordLengthTier() {
+  if (state.visualMode === "game") {
+    return getStageWordLengthTier(state.currentStage);
+  }
+  return getWordLengthTier(state.totalAnsweredInRun);
+}
 
-  // Priority 1: Malaysia KSSR/KSSM/CEFR everyday vocabulary matching current length tier
+function getExtendedDictionaryPool() {
+  const chunks = Object.values(state.loadedChunks);
+  if (chunks.length > 0) {
+    const merged = [];
+    for (const arr of chunks) {
+      if (Array.isArray(arr)) {
+        for (const item of arr) merged.push(item);
+      }
+    }
+    if (merged.length > 0) return merged;
+  }
+  return state.activePool;
+}
+
+function pickProgressiveQuestion() {
+  if (state.practiceTarget === "rewrite" && state.rewriteSessionWords.length > 0) {
+    const idx = Math.min(state.rewriteSessionIndex, state.rewriteSessionWords.length - 1);
+    return state.rewriteSessionWords[idx];
+  }
+
+  const isGameStageMode = state.visualMode === "game";
+  const tier = getActiveWordLengthTier();
+
+  // Priority 1: Malaysia KSSR/KSSM/CEFR everyday vocabulary matching current stage length tier
   let myCandidates = MALAYSIA_CORE_POOL.filter((item) => {
     const len = getLetterLength(item.en);
     return len >= tier.min && len <= tier.max && !state.usedWordsInRun.has(item.en.toLowerCase());
@@ -342,20 +585,23 @@ function pickProgressiveQuestion() {
     return chosen;
   }
 
-  // Priority 1b: Any remaining Malaysia core words slightly outside strict length before moving to extended bank
-  myCandidates = MALAYSIA_CORE_POOL.filter(
-    (item) => !state.usedWordsInRun.has(item.en.toLowerCase()) && getLetterLength(item.en) <= Math.max(tier.max + 2, 7)
-  );
-  if (myCandidates.length > 0) {
-    state.vocabSource = "malaysia";
-    const chosen = myCandidates[Math.floor(Math.random() * myCandidates.length)];
-    state.usedWordsInRun.add(chosen.en.toLowerCase());
-    return chosen;
+  // Priority 1b (Original Mode only): relax length slightly inside Malaysia core before extended bank
+  if (!isGameStageMode) {
+    myCandidates = MALAYSIA_CORE_POOL.filter(
+      (item) => !state.usedWordsInRun.has(item.en.toLowerCase()) && getLetterLength(item.en) <= Math.max(tier.max + 2, 7)
+    );
+    if (myCandidates.length > 0) {
+      state.vocabSource = "malaysia";
+      const chosen = myCandidates[Math.floor(Math.random() * myCandidates.length)];
+      state.usedWordsInRun.add(chosen.en.toLowerCase());
+      return chosen;
+    }
   }
 
-  // Priority 2: Extended 100,000-word dictionary (zero waste — excludes duplicates already covered in Malaysia Core)
+  // Priority 2: Extended dictionary matching current stage length tier (after Malaysia core tier is exhausted)
   state.vocabSource = "extended";
-  let extCandidates = state.activePool.filter((item) => {
+  const extPool = getExtendedDictionaryPool();
+  let extCandidates = extPool.filter((item) => {
     const key = item.en.toLowerCase();
     const len = getLetterLength(item.en);
     return (
@@ -367,7 +613,7 @@ function pickProgressiveQuestion() {
   });
 
   if (extCandidates.length === 0) {
-    extCandidates = state.activePool.filter((item) => {
+    extCandidates = extPool.filter((item) => {
       const key = item.en.toLowerCase();
       return !MALAYSIA_CORE_SET.has(key) && !state.usedWordsInRun.has(key);
     });
@@ -375,7 +621,7 @@ function pickProgressiveQuestion() {
 
   if (extCandidates.length === 0) {
     state.usedWordsInRun.clear();
-    extCandidates = state.activePool;
+    extCandidates = extPool.length > 0 ? extPool : MALAYSIA_CORE_POOL;
   }
 
   const chosen = extCandidates[Math.floor(Math.random() * extCandidates.length)];
@@ -693,6 +939,131 @@ function playShotgunBlastSound() {
   oGain.connect(audioCtx.destination);
   osc.start(now);
   osc.stop(now + 0.16);
+}
+
+// Metallic helmet crack SFX for Football Elite first hit
+function playArmorBreakSound() {
+  if (state.volume <= 0) return;
+  ensureAudioContext();
+
+  const now = audioCtx.currentTime;
+  const osc1 = audioCtx.createOscillator();
+  const gain1 = audioCtx.createGain();
+  osc1.type = "triangle";
+  osc1.frequency.setValueAtTime(1180, now);
+  osc1.frequency.exponentialRampToValueAtTime(420, now + 0.14);
+  gain1.gain.setValueAtTime(state.volume * 0.48, now);
+  gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+  osc1.connect(gain1);
+  gain1.connect(audioCtx.destination);
+  osc1.start(now);
+  osc1.stop(now + 0.17);
+
+  const osc2 = audioCtx.createOscillator();
+  const gain2 = audioCtx.createGain();
+  osc2.type = "square";
+  osc2.frequency.setValueAtTime(760, now + 0.02);
+  osc2.frequency.exponentialRampToValueAtTime(280, now + 0.12);
+  gain2.gain.setValueAtTime(state.volume * 0.24, now + 0.02);
+  gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+  osc2.connect(gain2);
+  gain2.connect(audioCtx.destination);
+  osc2.start(now + 0.02);
+  osc2.stop(now + 0.14);
+}
+
+// Heavy thud + groan SFX when Boss takes damage
+function playBossHitSound() {
+  if (state.volume <= 0) return;
+  ensureAudioContext();
+
+  const now = audioCtx.currentTime;
+  const thud = audioCtx.createOscillator();
+  const thudGain = audioCtx.createGain();
+  thud.type = "sawtooth";
+  thud.frequency.setValueAtTime(170, now);
+  thud.frequency.exponentialRampToValueAtTime(48, now + 0.16);
+  thudGain.gain.setValueAtTime(state.volume * 0.52, now);
+  thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+  thud.connect(thudGain);
+  thudGain.connect(audioCtx.destination);
+  thud.start(now);
+  thud.stop(now + 0.19);
+}
+
+// Boss knockdown stun SFX
+function playBossKnockdownSound() {
+  if (state.volume <= 0) return;
+  ensureAudioContext();
+
+  const now = audioCtx.currentTime;
+  const drop = audioCtx.createOscillator();
+  const dropGain = audioCtx.createGain();
+  drop.type = "sawtooth";
+  drop.frequency.setValueAtTime(320, now);
+  drop.frequency.exponentialRampToValueAtTime(52, now + 0.32);
+  dropGain.gain.setValueAtTime(state.volume * 0.52, now);
+  dropGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+  drop.connect(dropGain);
+  dropGain.connect(audioCtx.destination);
+  drop.start(now);
+  drop.stop(now + 0.36);
+
+  const chime = audioCtx.createOscillator();
+  const chimeGain = audioCtx.createGain();
+  chime.type = "triangle";
+  chime.frequency.setValueAtTime(659.25, now + 0.08);
+  chime.frequency.setValueAtTime(880, now + 0.16);
+  chimeGain.gain.setValueAtTime(state.volume * 0.32, now + 0.08);
+  chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+  chime.connect(chimeGain);
+  chimeGain.connect(audioCtx.destination);
+  chime.start(now + 0.08);
+  chime.stop(now + 0.34);
+}
+
+// Rapid-fire snappy tap-shot SFX during 5s Tap Frenzy (lightweight to avoid clipping at high CPS)
+function playTapFireSound(target = "boss") {
+  if (state.volume <= 0) return;
+  ensureAudioContext();
+
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = target === "miss" ? "sine" : "triangle";
+  const baseFreq = target === "boss" ? 560 + Math.random() * 140 : target === "zombie" ? 440 : 280;
+  osc.frequency.setValueAtTime(baseFreq, now);
+  osc.frequency.exponentialRampToValueAtTime(target === "miss" ? 120 : 110, now + 0.055);
+
+  gain.gain.setValueAtTime(state.volume * (target === "miss" ? 0.14 : 0.28), now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + 0.065);
+}
+
+// Triumphant victory fanfare when a Boss is defeated
+function playBossDefeatSound() {
+  if (state.volume <= 0) return;
+  ensureAudioContext();
+
+  const now = audioCtx.currentTime;
+  const notes = [523.25, 659.25, 783.99, 1046.5];
+  notes.forEach((freq, idx) => {
+    const t = now + idx * 0.09;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(freq, t);
+    gain.gain.setValueAtTime(state.volume * 0.36, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(t);
+    osc.stop(t + 0.3);
+  });
 }
 
 // Supply Pickup SFX: Heart Heal / Shotgun Equip / Freeze Bomb / Bomber Call
@@ -1224,7 +1595,9 @@ function preloadEnglishWordAudio(word) {
 // =========================================================================
 const pages = {
   "page-home": document.getElementById("page-home"),
+  "page-visual-mode": document.getElementById("page-visual-mode"),
   "page-modes": document.getElementById("page-modes"),
+  "page-history": document.getElementById("page-history"),
   "page-settings": document.getElementById("page-settings"),
   "page-game": document.getElementById("page-game")
 };
@@ -1236,6 +1609,29 @@ const btnPause = document.getElementById("btn-pause");
 const iconPause = document.getElementById("icon-pause");
 const iconPlay = document.getElementById("icon-play");
 const btnSettings = document.getElementById("btn-settings");
+
+// Home Page & History Page Buttons
+const btnHomeStart = document.getElementById("btn-home-start");
+const btnHomeHistory = document.getElementById("btn-home-history");
+const btnHomeSettings = document.getElementById("btn-home-settings");
+const btnHomeRewrite = document.getElementById("btn-home-rewrite");
+
+const tabBtnRewrite = document.getElementById("tab-btn-rewrite");
+const tabBtnRecords = document.getElementById("tab-btn-records");
+const historyPanelRewrite = document.getElementById("history-panel-rewrite");
+const historyPanelRecords = document.getElementById("history-panel-records");
+const historyTotalRunsEl = document.getElementById("history-total-runs");
+const historyPendingCountEl = document.getElementById("history-pending-count");
+const tabRewriteBadge = document.getElementById("tab-rewrite-badge");
+const tabRecordsBadge = document.getElementById("tab-records-badge");
+const rewriteToolbar = document.getElementById("rewrite-toolbar");
+const recordsToolbar = document.getElementById("records-toolbar");
+const rewriteListEl = document.getElementById("rewrite-list");
+const recordsListEl = document.getElementById("records-list");
+const btnStartRewriteAll = document.getElementById("btn-start-rewrite-all");
+const btnClearRewrite = document.getElementById("btn-clear-rewrite");
+const btnClearRecords = document.getElementById("btn-clear-records");
+
 const btnModeOriginal = document.getElementById("btn-mode-original");
 const btnModeGame = document.getElementById("btn-mode-game");
 const selectedVisualModePill = document.getElementById("selected-visual-mode-pill");
@@ -1249,6 +1645,7 @@ const modeButtons = document.querySelectorAll(".mode-btn");
 
 const homeHeroCanvas = document.getElementById("home-hero-canvas");
 const survivorCanvas = document.getElementById("survivor-canvas");
+const stageViewport = document.querySelector(".stage-viewport");
 
 // Game HUD & Divider Elements
 const hudWaveText = document.getElementById("hud-wave-text");
@@ -1281,6 +1678,7 @@ const btnResume = document.getElementById("btn-resume");
 const btnPauseRestart = document.getElementById("btn-pause-restart");
 const btnRetry = document.getElementById("btn-retry");
 const btnSwitchMode = document.getElementById("btn-switch-mode");
+const btnGameoverHistory = document.getElementById("btn-gameover-history");
 const statKills = document.getElementById("stat-kills");
 const statWave = document.getElementById("stat-wave");
 const statStreak = document.getElementById("stat-streak");
@@ -1301,10 +1699,14 @@ const btnTutorialSkip = document.getElementById("btn-tutorial-skip");
 
 // Practice Panel Elements
 const practicePanel = document.getElementById("practice-panel");
+const tapFrenzyBanner = document.getElementById("tap-frenzy-banner");
+const tapFrenzyTimerEl = document.getElementById("tap-frenzy-timer");
+const tapFrenzyHitsEl = document.getElementById("tap-frenzy-hits");
 const questionTextEl = document.getElementById("question-text");
 const btnInlineReplay = document.getElementById("btn-inline-replay");
 const btnReplayAudio = document.getElementById("btn-replay-audio");
 const btnSkipQuestion = document.getElementById("btn-skip-question");
+const skipBtnLabel = document.getElementById("skip-btn-label");
 const skipRevealToast = document.getElementById("skip-reveal-toast");
 const typingArea = document.getElementById("typing-area");
 const rollerViewport = document.getElementById("roller-viewport");
@@ -1324,25 +1726,32 @@ let homePreviewTime = 0;
 function syncVisualModeUI() {
   const currentPage = state.history[state.history.length - 1];
   const isOriginal = state.visualMode === "original";
-  const applyOriginalTheme = isOriginal && currentPage !== "page-home";
+  const inOriginalFlow =
+    currentPage === "page-modes" ||
+    currentPage === "page-game" ||
+    (currentPage === "page-settings" &&
+      state.history.some((p) => p === "page-modes" || p === "page-game"));
+  const applyOriginalTheme = isOriginal && inOriginalFlow;
 
   document.body.classList.toggle("theme-original", applyOriginalTheme);
   pageGameEl.classList.toggle("mode-original", isOriginal);
 
   if (selectedVisualModePill) {
     selectedVisualModePill.textContent = isOriginal
-      ? "Original Mode · 极简白底"
-      : "当前画面：Game Mode · 打僵尸模式";
+      ? "当前画面：简洁模式"
+      : "当前画面：僵尸模式";
     selectedVisualModePill.classList.toggle("is-original", isOriginal);
   }
+  syncRewriteBanners();
+  updateSkipButtonUI();
 }
 
 function startHomeHeroAnimation() {
-  if (homePreviewRaf) return;
+  if (homePreviewRaf || !homeHeroCanvas) return;
   let last = performance.now();
   function tick(ts) {
     const currentPage = state.history[state.history.length - 1];
-    if (currentPage !== "page-home") {
+    if (currentPage !== "page-visual-mode") {
       homePreviewRaf = null;
       return;
     }
@@ -1360,19 +1769,57 @@ function startHomeHeroAnimation() {
   homePreviewRaf = requestAnimationFrame(tick);
 }
 
+function syncTapFrenzyUI(active, timer = 0, bossHits = 0) {
+  const isActive = Boolean(active) && !state.isGameOver && !state.isPaused;
+  state.isTapFrenzy = isActive;
+  if (survivorCanvas) {
+    survivorCanvas.classList.toggle("tap-frenzy-active", isActive);
+  }
+  if (tapFrenzyBanner) {
+    tapFrenzyBanner.classList.toggle("hidden", !isActive);
+  }
+  if (isActive) {
+    if (document.activeElement === mobileInput) mobileInput.blur();
+    if (tapFrenzyTimerEl) tapFrenzyTimerEl.textContent = `${Math.max(0, timer).toFixed(1)}s`;
+    if (tapFrenzyHitsEl) tapFrenzyHitsEl.textContent = `已命中 Boss ${bossHits} 下`;
+  }
+}
+
 // =========================================================================
 // Initialize Survivor Engine & Read Optional Backend Query Params
 // =========================================================================
 window.SurvivorEngine.init(survivorCanvas, {
-  onHudUpdate({ hp, maxHp, kills, wave, shotgunAmmo = 0, shotgunMaxAmmo = 5, freezeTimer = 0 }) {
-    hudWaveText.textContent = `第 ${wave} 波`;
+  onHudUpdate({
+    hp,
+    maxHp,
+    kills,
+    wave,
+    stage = wave,
+    isBossStage = false,
+    stageRemaining = 0,
+    tapFrenzyActive = false,
+    tapFrenzyTimer = 0,
+    bossTapHits = 0,
+    shotgunTimer = 0,
+    freezeTimer = 0
+  }) {
+    state.currentStage = stage;
+    if (state.tutorialActive) {
+      hudWaveText.textContent = "第 1 关 · 教学";
+    } else if (isBossStage) {
+      hudWaveText.textContent = `第 ${stage} 关 · BOSS`;
+    } else {
+      hudWaveText.textContent = `第 ${stage} 关 · 剩 ${stageRemaining}`;
+    }
     hudHp.textContent = "♥".repeat(hp) + "♡".repeat(Math.max(0, maxHp - hp));
     hudKills.textContent = String(kills);
 
+    syncTapFrenzyUI(tapFrenzyActive, tapFrenzyTimer, bossTapHits);
+
     if (hudShotgun) {
-      hudShotgun.classList.toggle("hidden", shotgunAmmo <= 0);
-      if (shotgunAmmo > 0) {
-        hudShotgun.textContent = `散弹 ${shotgunAmmo}/${shotgunMaxAmmo}`;
+      hudShotgun.classList.toggle("hidden", shotgunTimer <= 0);
+      if (shotgunTimer > 0) {
+        hudShotgun.textContent = `散弹 ${shotgunTimer.toFixed(1)}s`;
       }
     }
     if (hudFreeze) {
@@ -1381,6 +1828,32 @@ window.SurvivorEngine.init(survivorCanvas, {
         hudFreeze.textContent = `❄️ ${freezeTimer.toFixed(1)}s`;
       }
     }
+  },
+  onStageChange({ stage }) {
+    state.currentStage = stage;
+    syncTapFrenzyUI(false);
+    updateDividerUI();
+  },
+  onArmorBreak() {
+    playArmorBreakSound();
+  },
+  onBossHit() {
+    playBossHitSound();
+  },
+  onBossKnockdown({ duration }) {
+    playBossKnockdownSound();
+    syncTapFrenzyUI(true, duration, 0);
+  },
+  onTapFrenzyEnd() {
+    syncTapFrenzyUI(false);
+  },
+  onTapFire({ target }) {
+    playTapFireSound(target);
+  },
+  onBossDefeat({ kills }) {
+    syncTapFrenzyUI(false);
+    playBossDefeatSound();
+    updateBestKillsIfHigher(kills);
   },
   onKill({ kills, isCrit, skipKillSfx }) {
     if (!skipKillSfx) {
@@ -1420,6 +1893,13 @@ window.SurvivorEngine.init(survivorCanvas, {
 // =========================================================================
 // Interactive Spotlight Onboarding Tutorial ("外暗内亮" + 手把手教)
 // =========================================================================
+function isTutorialInteractiveStep() {
+  return (
+    state.tutorialActive &&
+    (state.tutorialStep === TUTORIAL_RUSH_STEP || state.tutorialStep === TUTORIAL_PRACTICE_STEP)
+  );
+}
+
 function positionSpotlightBox(rect, borderRadius = 16, cardPlacement = "below") {
   const pageRect = pageGameEl.getBoundingClientRect();
   if (pageRect.width < 10 || pageRect.height < 10) return;
@@ -1436,13 +1916,16 @@ function positionSpotlightBox(rect, borderRadius = 16, cardPlacement = "below") 
   tutorialSpotlight.style.borderRadius = `${borderRadius}px`;
 
   // Smartly place the tooltip card so it never covers the highlighted spotlight
-  const cardW = Math.min(360, pageRect.width - 24);
+  const cardW = tutorialCard.offsetWidth || Math.min(360, pageRect.width - 24);
   const cardH = tutorialCard.offsetHeight || 156;
   let cardLeft = left + width / 2 - cardW / 2;
   cardLeft = Math.max(12, Math.min(pageRect.width - cardW - 12, cardLeft));
 
   let cardTop;
-  if (cardPlacement === "above") {
+  if (cardPlacement === "top-center") {
+    cardLeft = Math.max(12, Math.min(pageRect.width - cardW - 12, (pageRect.width - cardW) / 2));
+    cardTop = Math.max(8, top + 8);
+  } else if (cardPlacement === "above") {
     cardTop = Math.max(12, top - cardH - 14);
   } else if (cardPlacement === "left-of") {
     cardLeft = Math.max(12, left - cardW - 16);
@@ -1462,6 +1945,20 @@ function positionSpotlightBox(rect, borderRadius = 16, cardPlacement = "below") 
 
   tutorialCard.style.left = `${Math.round(cardLeft)}px`;
   tutorialCard.style.top = `${Math.round(cardTop)}px`;
+}
+
+function getRushInteractiveArenaRect() {
+  const pageRect = pageGameEl.getBoundingClientRect();
+  const stageRect = stageViewport ? stageViewport.getBoundingClientRect() : survivorCanvas.getBoundingClientRect();
+  const panelRect = practicePanel.getBoundingClientRect();
+  const left = Math.min(stageRect.left, panelRect.left) - pageRect.left - 3;
+  const right = Math.max(stageRect.right, panelRect.right) - pageRect.left + 3;
+  return {
+    left,
+    top: stageRect.top - pageRect.top - 3,
+    width: right - left,
+    height: panelRect.bottom - stageRect.top + 6
+  };
 }
 
 function getElementRectInGamePage(el, padX = 8, padY = 6) {
@@ -1490,6 +1987,7 @@ function getCanvasRegionRectInGamePage(kind, extraPad = 0) {
 function startTutorial() {
   state.tutorialActive = true;
   state.tutorialStep = 0;
+  state.tutorialRushTriggered = false;
   tutorialOverlay.classList.remove("hidden");
   btnPause.classList.add("hidden");
   renderTutorialStep();
@@ -1575,9 +2073,10 @@ function runStartCountdown(onComplete) {
 
 function endTutorial(completed = true) {
   state.tutorialActive = false;
+  state.tutorialRushTriggered = false;
   tutorialOverlay.classList.add("hidden");
-  tutorialOverlay.classList.remove("interactive-step");
-  choiceCards.forEach((c) => c.classList.remove("tutorial-target"));
+  tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
+  choiceCards.forEach((c) => c.classList.remove("tutorial-target", "tutorial-wrong-target"));
   markTutorialCompleted();
 
   window.SurvivorEngine.holdForCountdown();
@@ -1596,6 +2095,72 @@ function endTutorial(completed = true) {
   });
 }
 
+function syncTutorialRushStepUI(nudgeMessage = null) {
+  if (!state.tutorialActive || state.tutorialStep !== TUTORIAL_RUSH_STEP) return;
+
+  choiceCards.forEach((c) => c.classList.remove("tutorial-target", "tutorial-wrong-target"));
+
+  let suggestedWrongNum = 1;
+  if (state.currentMode === 4 && state.currentQuestion) {
+    const wrongIdx = state.mode4Options.findIndex((opt) => opt.en !== state.currentQuestion.en);
+    if (wrongIdx >= 0) {
+      suggestedWrongNum = wrongIdx + 1;
+      choiceCards[wrongIdx].classList.add("tutorial-wrong-target");
+    }
+  }
+
+  const expectedChar = (state.slotElements[0]?.dataset.expected || "c").toUpperCase();
+  const sampleWrongChar = expectedChar === "X" ? "Z" : "X";
+
+  if (!state.tutorialRushTriggered) {
+    tutorialTitle.textContent = "3. 试试看！按错会让僵尸暴走";
+    if (state.currentMode === 4) {
+      tutorialDesc.innerHTML =
+        `现在故意点击下方<strong>红色高亮的错误卡片（数字 ${suggestedWrongNum}）</strong>，亲眼看看选错时僵尸会怎样冲向防线！`;
+      tutorialActionRow.innerHTML = nudgeMessage
+        ? `<span class="tutorial-live-badge">💡 ${nudgeMessage}</span>`
+        : `<span class="tutorial-live-badge is-danger">⚠️ 请点击数字 ${suggestedWrongNum}（或任意错误卡）触发暴走</span>`;
+    } else {
+      tutorialDesc.innerHTML =
+        `现在故意按一个<strong>错误字母</strong>（如按键盘 <strong>${sampleWrongChar}</strong>，不要按 ${expectedChar}），亲眼看看打错字时僵尸会怎样暴走！（触屏轻点下方轨道呼出键盘）`;
+      tutorialActionRow.innerHTML = nudgeMessage
+        ? `<span class="tutorial-live-badge">💡 ${nudgeMessage}</span>`
+        : `<span class="tutorial-live-badge is-danger">⚠️ 请按任意错误字母（如 ${sampleWrongChar}）触发暴走</span>`;
+    }
+  } else {
+    tutorialTitle.textContent = "3. 看到了吗！僵尸暴走加速冲过来了";
+    tutorialDesc.innerHTML =
+      "答错字母或选错发音时，僵尸头顶会冒出红色 <strong>【!】</strong> 并立刻<strong>暴走加速冲刺</strong>！稳住准确率才能守住防线。";
+    tutorialActionRow.innerHTML =
+      '<span class="tutorial-live-badge is-done">✅ 已体验暴走（可再按错重试）</span>' +
+      '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">明白了，下一步 →</button>';
+    document.getElementById("btn-tutorial-next").onclick = () => {
+      playKeystrokeSound(false);
+      advanceFromTutorialRushStep();
+    };
+  }
+}
+
+function triggerTutorialRushExperience() {
+  if (!state.tutorialActive || state.tutorialStep !== TUTORIAL_RUSH_STEP) return;
+  state.tutorialRushTriggered = true;
+  if (state.visualMode === "game") {
+    window.SurvivorEngine.triggerTutorialRushSurge();
+  }
+  syncTutorialRushStepUI();
+  requestAnimationFrame(() => {
+    positionSpotlightBox(getRushInteractiveArenaRect(), 16, "top-center");
+  });
+}
+
+function advanceFromTutorialRushStep() {
+  if (document.activeElement === mobileInput) mobileInput.blur();
+  choiceCards.forEach((c) => c.classList.remove("tutorial-wrong-target"));
+  window.SurvivorEngine.resetTutorialZombie();
+  state.tutorialStep = 3;
+  renderTutorialStep();
+}
+
 function renderTutorialStep() {
   if (!state.tutorialActive) return;
   const step = state.tutorialStep;
@@ -1603,8 +2168,9 @@ function renderTutorialStep() {
 
   if (step === 0) {
     // Step 1: Character Health & Defense Line
-    tutorialOverlay.classList.remove("interactive-step");
-    window.SurvivorEngine.setTutorialRushDemo(false);
+    tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
+    choiceCards.forEach((c) => c.classList.remove("tutorial-target", "tutorial-wrong-target"));
+    window.SurvivorEngine.resetTutorialZombie();
     tutorialTitle.textContent = "1. 看准角色生命值";
     tutorialDesc.innerHTML =
       "这里是你的<strong>生命值（♥♥♥）</strong>。僵尸一旦冲过左侧的<strong>黄黑防线</strong>就会扣 1 颗心，红心归零即防线失守！";
@@ -1620,8 +2186,9 @@ function renderTutorialStep() {
     });
   } else if (step === 1) {
     // Step 2: Zombie Appearance & Lock-on Target
-    tutorialOverlay.classList.remove("interactive-step");
-    window.SurvivorEngine.setTutorialRushDemo(false);
+    tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
+    choiceCards.forEach((c) => c.classList.remove("tutorial-target", "tutorial-wrong-target"));
+    window.SurvivorEngine.resetTutorialZombie();
     tutorialTitle.textContent = "2. 僵尸的出现与逼近";
     tutorialDesc.innerHTML =
       "僵尸会从画面右侧不断出现并向防线逼近。脚下带有<strong>黄色瞄准圈</strong>的，就是主角优先锁定的最近目标！";
@@ -1629,45 +2196,40 @@ function renderTutorialStep() {
       '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">下一步 →</button>';
     document.getElementById("btn-tutorial-next").onclick = () => {
       playKeystrokeSound(false);
-      state.tutorialStep = 2;
+      state.tutorialRushTriggered = false;
+      state.tutorialStep = TUTORIAL_RUSH_STEP;
       renderTutorialStep();
     };
     requestAnimationFrame(() => {
       positionSpotlightBox(getCanvasRegionRectInGamePage("zombie", 8), 22, "left-of");
     });
-  } else if (step === 2) {
-    // Step 3: Zombie Rush Penalty Demo
-    tutorialOverlay.classList.remove("interactive-step");
-    window.SurvivorEngine.setTutorialRushDemo(true);
-    playKeystrokeSound(true);
-    tutorialTitle.textContent = "3. 小心！僵尸暴走加速";
-    tutorialDesc.innerHTML =
-      "答错字母或选错发音时，僵尸头顶会冒出红色 <strong>【!】</strong> 并立刻<strong>暴走加速冲刺</strong>！稳住准确率才能守住防线。";
-    tutorialActionRow.innerHTML =
-      '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">下一步 →</button>';
-    document.getElementById("btn-tutorial-next").onclick = () => {
-      playKeystrokeSound(false);
-      state.tutorialStep = 3;
-      renderTutorialStep();
-    };
+  } else if (step === TUTORIAL_RUSH_STEP) {
+    // Step 3: Interactive Hands-On Zombie Rush Penalty Experience
+    tutorialOverlay.classList.add("interactive-step", "rush-interactive-step");
+    if (!state.tutorialRushTriggered) {
+      window.SurvivorEngine.resetTutorialZombie();
+    }
+    if (!state.currentQuestion || state.currentQuestion.en !== TUTORIAL_WORD.en) {
+      loadQuestion(TUTORIAL_WORD, { silent: true });
+    }
+    syncTutorialRushStepUI();
     requestAnimationFrame(() => {
-      const box = getCanvasRegionRectInGamePage("zombie", 18);
-      box.left = Math.max(10, box.left - 70);
-      box.width += 70;
-      positionSpotlightBox(box, 22, "left-of");
+      positionSpotlightBox(getRushInteractiveArenaRect(), 16, "top-center");
     });
   } else if (step === 3) {
     // Step 4: Skip Button Explanation (explicitly notes skipped words are recorded as errors!)
-    tutorialOverlay.classList.remove("interactive-step");
-    window.SurvivorEngine.setTutorialRushDemo(false);
+    tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
+    choiceCards.forEach((c) => c.classList.remove("tutorial-target", "tutorial-wrong-target"));
+    window.SurvivorEngine.resetTutorialZombie();
     tutorialTitle.textContent = "4. 不会的词可点击「跳过」";
     tutorialDesc.innerHTML =
-      "遇到实在不会的生词时，可点击题目旁的<strong>「跳过」</strong>切下一题。注意：<strong>跳过的题目会记录为错误</strong>，并在结束结算弹窗中列出供你复盘！";
+      `遇到实在不会的生词时，可点击题目旁的<strong>「跳过」</strong>切下一题（<strong>每局最多 ${MAX_SKIPS_PER_RUN} 次</strong>）。注意：跳过会<strong>像答错一样触发僵尸暴走加速</strong>，并<strong>记录为错误</strong>在结束结算弹窗中列出供你复盘！`;
     tutorialActionRow.innerHTML =
       '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">去打倒第一只僵尸 →</button>';
     document.getElementById("btn-tutorial-next").onclick = () => {
       playKeystrokeSound(false);
       state.tutorialStep = TUTORIAL_PRACTICE_STEP;
+      loadQuestion(TUTORIAL_WORD);
       renderTutorialStep();
     };
     requestAnimationFrame(() => {
@@ -1676,12 +2238,20 @@ function renderTutorialStep() {
   } else if (step === TUTORIAL_PRACTICE_STEP) {
     // Step 5: Live Hand-Holding Kill of First Zombie!
     tutorialOverlay.classList.add("interactive-step");
-    window.SurvivorEngine.setTutorialRushDemo(false);
+    tutorialOverlay.classList.remove("rush-interactive-step");
+    choiceCards.forEach((c) => c.classList.remove("tutorial-wrong-target"));
+    window.SurvivorEngine.resetTutorialZombie();
 
-    loadQuestion(TUTORIAL_WORD);
+    if (!state.currentQuestion || state.currentQuestion.en !== TUTORIAL_WORD.en) {
+      loadQuestion(TUTORIAL_WORD);
+    }
 
     tutorialTitle.textContent = "5. 手把手打倒第一只僵尸";
     if (state.currentMode === 4) {
+      choiceCards.forEach((card, index) => {
+        const option = state.mode4Options[index];
+        card.classList.toggle("tutorial-target", Boolean(option && option.en === TUTORIAL_WORD.en));
+      });
       tutorialDesc.innerHTML =
         "先点击下方<strong>黄色喇叭按钮</strong>试听发音，找到对应 <strong>「猫 (cat)」</strong> 的高亮卡片，点数字按钮即可开火击杀！";
       tutorialActionRow.innerHTML =
@@ -1738,7 +2308,7 @@ function updateNavigationUI() {
   syncVisualModeUI();
 
   btnBack.classList.toggle("hidden", currentPage === "page-home");
-  btnSettings.classList.toggle("hidden", currentPage === "page-settings");
+  btnSettings.classList.toggle("hidden", currentPage === "page-home" || currentPage === "page-settings");
   btnPause.classList.toggle(
     "hidden",
     currentPage !== "page-game" || isOriginal || state.isGameOver || state.tutorialActive || state.isCountingDown
@@ -1759,8 +2329,22 @@ function updateNavigationUI() {
     cancelCountdown();
     stopPlayTimerLoop();
     window.SurvivorEngine.stop();
+    syncHomeRewriteUI();
     syncBestKillsUI();
+  } else if (currentPage === "page-visual-mode") {
+    cancelCountdown();
+    stopPlayTimerLoop();
+    window.SurvivorEngine.stop();
+    syncBestKillsUI();
+    syncRewriteBanners();
     startHomeHeroAnimation();
+  } else if (currentPage === "page-history") {
+    cancelCountdown();
+    stopPlayTimerLoop();
+    if (window.SurvivorEngine.running) {
+      window.SurvivorEngine.pause();
+    }
+    renderHistoryPage();
   } else if (currentPage === "page-game") {
     lastTimerTick = performance.now();
     if (!isOriginal) {
@@ -1801,7 +2385,11 @@ function navigateBack() {
     const leaving = state.history.pop();
     if (leaving === "page-game") {
       state.tutorialActive = false;
+      state.tutorialRushTriggered = false;
+      syncTapFrenzyUI(false);
       tutorialOverlay.classList.add("hidden");
+      tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
+      choiceCards.forEach((c) => c.classList.remove("tutorial-target", "tutorial-wrong-target"));
       window.SurvivorEngine.stop();
     }
     updateNavigationUI();
@@ -1810,10 +2398,265 @@ function navigateBack() {
 
 function navigateHome() {
   state.tutorialActive = false;
+  state.tutorialRushTriggered = false;
+  syncTapFrenzyUI(false);
+  state.practiceTarget = "normal";
+  state.rewriteCustomWords = null;
   tutorialOverlay.classList.add("hidden");
+  tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
+  choiceCards.forEach((c) => c.classList.remove("tutorial-target", "tutorial-wrong-target"));
   window.SurvivorEngine.stop();
   state.history = ["page-home"];
   updateNavigationUI();
+}
+
+function openHistoryPage(tab = "records", resetStack = false) {
+  state.historyTab = tab === "rewrite" ? "rewrite" : "records";
+  if (resetStack) {
+    window.SurvivorEngine.stop();
+    state.history = ["page-home", "page-history"];
+    updateNavigationUI();
+  } else {
+    navigateTo("page-history");
+  }
+}
+
+function launchRewriteSelection(customWords = null) {
+  const sourceWords =
+    Array.isArray(customWords) && customWords.length > 0 ? customWords : state.rewriteQueue;
+  if (!sourceWords || sourceWords.length === 0) return;
+  state.practiceTarget = "rewrite";
+  state.rewriteCustomWords =
+    Array.isArray(customWords) && customWords.length > 0
+      ? customWords.map((w) => ({ en: w.en, zh: w.zh || "" }))
+      : null;
+  syncRewriteBanners();
+  navigateTo("page-visual-mode");
+}
+
+function renderHistoryPage() {
+  const pendingCount = state.rewriteQueue.length;
+  const recordCount = state.historyRecords.length;
+
+  if (historyTotalRunsEl) historyTotalRunsEl.textContent = String(recordCount);
+  if (historyPendingCountEl) historyPendingCountEl.textContent = String(pendingCount);
+  if (tabRewriteBadge) tabRewriteBadge.textContent = String(pendingCount);
+  if (tabRecordsBadge) tabRecordsBadge.textContent = String(recordCount);
+
+  const isRewriteTab = state.historyTab === "rewrite";
+  if (tabBtnRewrite) {
+    tabBtnRewrite.classList.toggle("active", isRewriteTab);
+    tabBtnRewrite.setAttribute("aria-selected", isRewriteTab ? "true" : "false");
+  }
+  if (tabBtnRecords) {
+    tabBtnRecords.classList.toggle("active", !isRewriteTab);
+    tabBtnRecords.setAttribute("aria-selected", !isRewriteTab ? "true" : "false");
+  }
+  if (historyPanelRewrite) historyPanelRewrite.classList.toggle("hidden", !isRewriteTab);
+  if (historyPanelRecords) historyPanelRecords.classList.toggle("hidden", isRewriteTab);
+
+  // Render Rewrite Queue List
+  if (rewriteListEl) {
+    rewriteListEl.innerHTML = "";
+    if (rewriteToolbar) rewriteToolbar.classList.toggle("hidden", pendingCount === 0);
+
+    if (pendingCount === 0) {
+      const empty = document.createElement("div");
+      empty.className = "history-empty";
+      empty.innerHTML =
+        '<div class="history-empty-icon">🎉</div>' +
+        '<div class="history-empty-title">目前没有待重写的练习</div>' +
+        '<div class="history-empty-desc">练习中答错或跳过的单词会自动收录到这里，方便集中重写巩固</div>';
+      const cta = document.createElement("button");
+      cta.type = "button";
+      cta.className = "primary-btn small-btn";
+      cta.textContent = "开始新练习";
+      cta.addEventListener("click", () => {
+        playKeystrokeSound(false);
+        state.practiceTarget = "normal";
+        state.rewriteCustomWords = null;
+        navigateTo("page-visual-mode");
+      });
+      empty.appendChild(cta);
+      rewriteListEl.appendChild(empty);
+    } else {
+      state.rewriteQueue.forEach((item) => {
+        const row = document.createElement("div");
+        row.className = "rewrite-item";
+
+        const main = document.createElement("div");
+        main.className = "rewrite-item-main";
+        main.title = "点击听英文发音";
+        main.addEventListener("click", () => {
+          playKeystrokeSound(false);
+          speakText(item.en, "en-US");
+        });
+
+        const icon = document.createElement("span");
+        icon.className = "rewrite-audio-icon";
+        icon.innerHTML =
+          '<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round">' +
+          '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>' +
+          '<path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>' +
+          "</svg>";
+
+        const info = document.createElement("div");
+        info.className = "rewrite-word-info";
+
+        const enEl = document.createElement("span");
+        enEl.className = "rewrite-word-en";
+        enEl.textContent = item.en;
+
+        const zhEl = document.createElement("span");
+        zhEl.className = "rewrite-word-zh";
+        zhEl.textContent = item.zh || "点击收听发音";
+
+        info.appendChild(enEl);
+        info.appendChild(zhEl);
+        main.appendChild(icon);
+        main.appendChild(info);
+
+        const right = document.createElement("div");
+        right.className = "rewrite-item-right";
+
+        const badge = document.createElement("span");
+        const isSkipped = item.reason === "skipped";
+        badge.className = isSkipped ? "rewrite-reason-badge is-skipped" : "rewrite-reason-badge";
+        const countSuffix = item.wrongCount > 1 ? ` ×${item.wrongCount}` : "";
+        badge.textContent = (isSkipped ? "跳过" : "答错") + countSuffix;
+
+        const dismissBtn = document.createElement("button");
+        dismissBtn.type = "button";
+        dismissBtn.className = "rewrite-dismiss-btn";
+        dismissBtn.title = "标记已掌握并移出列表";
+        dismissBtn.textContent = "✓";
+        dismissBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          playKeystrokeSound(false);
+          removeWordFromRewriteQueue(item.en);
+          renderHistoryPage();
+        });
+
+        right.appendChild(badge);
+        right.appendChild(dismissBtn);
+        row.appendChild(main);
+        row.appendChild(right);
+        rewriteListEl.appendChild(row);
+      });
+    }
+  }
+
+  // Render Practice History Records List
+  if (recordsListEl) {
+    recordsListEl.innerHTML = "";
+    if (recordsToolbar) recordsToolbar.classList.toggle("hidden", recordCount === 0);
+
+    if (recordCount === 0) {
+      const empty = document.createElement("div");
+      empty.className = "history-empty";
+      empty.innerHTML =
+        '<div class="history-empty-icon">📋</div>' +
+        '<div class="history-empty-title">还没有练习记录</div>' +
+        '<div class="history-empty-desc">完成一局简洁模式或僵尸模式练习后，战绩与错题会自动保存在这里</div>';
+      const cta = document.createElement("button");
+      cta.type = "button";
+      cta.className = "primary-btn small-btn";
+      cta.textContent = "去开始游戏";
+      cta.addEventListener("click", () => {
+        playKeystrokeSound(false);
+        state.practiceTarget = "normal";
+        state.rewriteCustomWords = null;
+        navigateTo("page-visual-mode");
+      });
+      empty.appendChild(cta);
+      recordsListEl.appendChild(empty);
+    } else {
+      state.historyRecords.forEach((rec) => {
+        const card = document.createElement("div");
+        card.className = "record-card";
+
+        const topRow = document.createElement("div");
+        topRow.className = "record-top-row";
+
+        const badges = document.createElement("div");
+        badges.className = "record-badges";
+
+        const visualBadge = document.createElement("span");
+        visualBadge.className =
+          rec.visualMode === "original" ? "record-badge is-original" : "record-badge";
+        visualBadge.textContent = rec.visualMode === "original" ? "简洁模式" : "僵尸模式";
+        badges.appendChild(visualBadge);
+
+        const modeBadge = document.createElement("span");
+        modeBadge.className = "record-badge is-mode";
+        modeBadge.textContent = MODE_SHORT_NAMES[rec.dictationMode] || `Mode ${rec.dictationMode}`;
+        badges.appendChild(modeBadge);
+
+        if (rec.isRewriteSession) {
+          const rwBadge = document.createElement("span");
+          rwBadge.className = "record-badge is-rewrite";
+          rwBadge.textContent = "重写练习";
+          badges.appendChild(rwBadge);
+        }
+
+        const timeEl = document.createElement("span");
+        timeEl.className = "record-time";
+        timeEl.textContent = formatRecordTimestamp(rec.timestamp);
+
+        topRow.appendChild(badges);
+        topRow.appendChild(timeEl);
+        card.appendChild(topRow);
+
+        const metrics = document.createElement("div");
+        metrics.className = "record-metrics";
+        const primaryMetric =
+          rec.visualMode === "original"
+            ? `<span>完成 <strong>${rec.completedCount || 0}</strong> 题</span>`
+            : `<span>击杀 <strong>${rec.kills || 0}</strong></span><span>第 <strong>${rec.wave || 1}</strong> 波</span>`;
+        const missedCount = Array.isArray(rec.missedWords) ? rec.missedWords.length : 0;
+        metrics.innerHTML =
+          primaryMetric +
+          `<span>得分 <strong>${rec.score || 0}</strong></span>` +
+          `<span>最高连击 <strong>${rec.maxStreak || 0}</strong></span>` +
+          `<span>用时 <strong>${formatDuration(rec.durationSeconds || 0)}</strong></span>` +
+          `<span>错题 <strong>${missedCount}</strong></span>`;
+        card.appendChild(metrics);
+
+        if (missedCount > 0) {
+          const missedRow = document.createElement("div");
+          missedRow.className = "record-missed-row";
+
+          const pillsWrap = document.createElement("div");
+          pillsWrap.className = "record-missed-pills";
+
+          rec.missedWords.forEach((mw) => {
+            const pill = document.createElement("button");
+            pill.type = "button";
+            pill.className =
+              mw.reason === "skipped" ? "missed-word-pill is-skipped" : "missed-word-pill";
+            pill.textContent = `${mw.en}${mw.zh ? ` · ${mw.zh}` : ""}`;
+            pill.addEventListener("click", () => speakText(mw.en, "en-US"));
+            pillsWrap.appendChild(pill);
+          });
+
+          const retryBtn = document.createElement("button");
+          retryBtn.type = "button";
+          retryBtn.className = "record-retry-btn";
+          retryBtn.textContent = `重写这 ${missedCount} 词`;
+          retryBtn.addEventListener("click", () => {
+            playKeystrokeSound(false);
+            launchRewriteSelection(rec.missedWords);
+          });
+
+          missedRow.appendChild(pillsWrap);
+          missedRow.appendChild(retryBtn);
+          card.appendChild(missedRow);
+        }
+
+        recordsListEl.appendChild(card);
+      });
+    }
+  }
 }
 
 function setPaused(paused) {
@@ -1870,10 +2713,16 @@ function shuffleArray(arr) {
 }
 
 function updateDividerUI() {
-  const tier = getWordLengthTier(state.totalAnsweredInRun);
-  const sourceTag = state.vocabSource === "malaysia" ? "大马常用" : `拓展Lv.${state.currentChunkId}`;
   dividerModeLabel.textContent = MODE_LABELS[state.currentMode] || "我的练习";
-  dividerLevelBadge.textContent = `${sourceTag} · ${tier.label}`;
+  if (state.practiceTarget === "rewrite" && state.rewriteSessionWords.length > 0) {
+    const done = Math.min(state.rewriteSessionIndex + 1, state.rewriteSessionWords.length);
+    dividerLevelBadge.textContent = `✍️ 重写练习 ${done}/${state.rewriteSessionWords.length}`;
+  } else {
+    const tier = getActiveWordLengthTier();
+    const sourceTag = state.vocabSource === "malaysia" ? "大马常用" : `词典Lv.${state.currentChunkId}`;
+    const stageTag = state.visualMode === "game" ? `第${state.currentStage}关 · ` : "";
+    dividerLevelBadge.textContent = `${stageTag}${sourceTag} · ${tier.label}`;
+  }
   dividerStreak.textContent = `🔥 ${state.streak} 连击`;
   dividerScore.textContent = `${state.score} 分`;
 }
@@ -1890,10 +2739,40 @@ function recordMissedWord(q, reason = "mistake") {
   }
 }
 
+function updateSkipButtonUI() {
+  if (!btnSkipQuestion) return;
+  if (state.visualMode === "game") {
+    const remaining = Math.max(0, MAX_SKIPS_PER_RUN - state.skipsUsed);
+    const exhausted = remaining <= 0;
+    if (skipBtnLabel) {
+      skipBtnLabel.textContent = `跳过 ${remaining}/${MAX_SKIPS_PER_RUN}`;
+    }
+    btnSkipQuestion.disabled = exhausted;
+    btnSkipQuestion.classList.toggle("is-exhausted", exhausted);
+    btnSkipQuestion.classList.toggle("is-low", remaining === 1);
+    btnSkipQuestion.title = exhausted
+      ? `本局跳过次数已用完（上限 ${MAX_SKIPS_PER_RUN} 次）`
+      : `不会可跳过（触发僵尸暴走并记为错误，本局剩余 ${remaining}/${MAX_SKIPS_PER_RUN} 次）`;
+  } else {
+    if (skipBtnLabel) {
+      skipBtnLabel.textContent = "跳过";
+    }
+    btnSkipQuestion.disabled = false;
+    btnSkipQuestion.classList.remove("is-exhausted", "is-low");
+    btnSkipQuestion.title = "不会可跳过（将记为错误）";
+  }
+}
+
 let skipToastTimer = null;
-function showSkipRevealToast(answerEn) {
+function showSkipRevealToast(answerEn, remaining = null) {
   if (!skipRevealToast) return;
-  skipRevealToast.textContent = `已跳过（记为错误）· 答案：${answerEn}`;
+  if (remaining === 0) {
+    skipRevealToast.textContent = `已跳过（本局 5 次已用完）· 答案：${answerEn}`;
+  } else if (typeof remaining === "number") {
+    skipRevealToast.textContent = `已跳过（记为错误 · 剩 ${remaining} 次）· 答案：${answerEn}`;
+  } else {
+    skipRevealToast.textContent = `已跳过（记为错误）· 答案：${answerEn}`;
+  }
   skipRevealToast.classList.remove("hidden");
   clearTimeout(skipToastTimer);
   skipToastTimer = setTimeout(() => {
@@ -1908,6 +2787,7 @@ function skipCurrentQuestion() {
     state.isTransitioning ||
     state.isPaused ||
     state.isCountingDown ||
+    state.isTapFrenzy ||
     state.isGameOver ||
     state.tutorialActive
   ) {
@@ -1916,11 +2796,40 @@ function skipCurrentQuestion() {
   const q = state.currentQuestion;
   if (!q) return;
 
+  const isGameMode = state.visualMode === "game";
+  if (isGameMode && state.skipsUsed >= MAX_SKIPS_PER_RUN) {
+    updateSkipButtonUI();
+    return;
+  }
+
+  let remaining = null;
+  if (isGameMode) {
+    state.skipsUsed++;
+    remaining = Math.max(0, MAX_SKIPS_PER_RUN - state.skipsUsed);
+    updateSkipButtonUI();
+    window.SurvivorEngine.onWrongInput();
+  }
+
   playKeystrokeSound(true);
   state.streak = 0;
   recordMissedWord(q, "skipped");
   updateDividerUI();
-  showSkipRevealToast(q.en);
+  showSkipRevealToast(q.en, remaining);
+
+  if (state.practiceTarget === "rewrite" && state.rewriteSessionWords.length > 0) {
+    state.rewriteSessionIndex++;
+    if (state.rewriteSessionIndex >= state.rewriteSessionWords.length) {
+      window.SurvivorEngine.stop();
+      handleGameOver(
+        state.visualMode === "game" ? window.SurvivorEngine.kills || 0 : 0,
+        state.visualMode === "game" ? window.SurvivorEngine.wave || 1 : state.currentChunkId,
+        true,
+        true
+      );
+      return;
+    }
+    updateDividerUI();
+  }
 
   // Immediately advance to a fresh word without killing a zombie
   loadQuestion();
@@ -1931,10 +2840,13 @@ function skipCurrentQuestion() {
 // =========================================================================
 function startGameMode(mode, options = {}) {
   const isOriginal = state.visualMode === "original";
-  const shouldRunTutorial = !isOriginal && (Boolean(options.forceTutorial) || !hasCompletedTutorial());
+  const isRewrite = state.practiceTarget === "rewrite";
+  const shouldRunTutorial =
+    !isOriginal && !isRewrite && (Boolean(options.forceTutorial) || !hasCompletedTutorial());
 
   cancelCountdown();
   state.currentMode = mode;
+  state.currentStage = 1;
   state.score = 0;
   state.streak = 0;
   state.maxStreak = 0;
@@ -1944,11 +2856,32 @@ function startGameMode(mode, options = {}) {
   state.questionsAnsweredInChunk = 0;
   state.usedWordsInRun = new Set();
   state.missedWords = [];
+  state.skipsUsed = 0;
   state.isPaused = false;
   state.isCountingDown = false;
+  state.isTapFrenzy = false;
   state.isGameOver = false;
+  syncTapFrenzyUI(false);
   state.isTransitioning = false;
   state.tutorialActive = shouldRunTutorial;
+
+  if (isRewrite) {
+    const sourceBatch =
+      state.rewriteCustomWords && state.rewriteCustomWords.length > 0
+        ? state.rewriteCustomWords
+        : state.rewriteQueue;
+    if (sourceBatch.length > 0) {
+      state.rewriteSessionWords = shuffleArray(sourceBatch.map((w) => ({ en: w.en, zh: w.zh || "" })));
+      state.rewriteSessionIndex = 0;
+    } else {
+      state.practiceTarget = "normal";
+      state.rewriteSessionWords = [];
+      state.rewriteSessionIndex = 0;
+    }
+  } else {
+    state.rewriteSessionWords = [];
+    state.rewriteSessionIndex = 0;
+  }
 
   overlayPause.classList.add("hidden");
   overlayGameover.classList.add("hidden");
@@ -1968,6 +2901,7 @@ function startGameMode(mode, options = {}) {
   }
 
   updateDividerUI();
+  updateSkipButtonUI();
   updateTimerDisplay();
   startPlayTimerLoop();
 
@@ -2004,6 +2938,24 @@ function startGameMode(mode, options = {}) {
 function advanceToNextQuestion() {
   if (state.isGameOver) return;
   state.totalAnsweredInRun++;
+
+  if (state.practiceTarget === "rewrite" && state.rewriteSessionWords.length > 0) {
+    state.rewriteSessionIndex++;
+    if (state.rewriteSessionIndex >= state.rewriteSessionWords.length) {
+      window.SurvivorEngine.stop();
+      handleGameOver(
+        state.visualMode === "game" ? window.SurvivorEngine.kills || 0 : 0,
+        state.visualMode === "game" ? window.SurvivorEngine.wave || 1 : state.currentChunkId,
+        state.visualMode === "original",
+        true
+      );
+      return;
+    }
+    updateDividerUI();
+    loadQuestion();
+    return;
+  }
+
   state.questionsAnsweredInChunk++;
 
   if (
@@ -2034,6 +2986,17 @@ function handleQuestionComplete() {
   state.maxStreak = Math.max(state.maxStreak, state.streak);
   const bonus = state.streak >= 5 ? 150 : 100;
   state.score += bonus;
+
+  // If player cleanly answered a word in Rewrite Practice without mistake, clear it from pending queue
+  if (
+    state.practiceTarget === "rewrite" &&
+    !state.hadMistakeOnCurrent &&
+    state.currentQuestion &&
+    state.currentQuestion.en
+  ) {
+    removeWordFromRewriteQueue(state.currentQuestion.en);
+  }
+
   updateDividerUI();
 
   const isCrit = state.streak >= 5;
@@ -2066,12 +3029,13 @@ function handleQuestionComplete() {
   }, 420);
 }
 
-function handleGameOver(kills, wave, isOriginalFinish = false) {
+function handleGameOver(kills, wave, isOriginalFinish = false, isRewriteComplete = false) {
   cancelCountdown();
   stopPlayTimerLoop();
   BgmPlayer.stop();
   state.isGameOver = true;
   state.isPaused = false;
+  syncTapFrenzyUI(false);
   btnPause.classList.add("hidden");
   btnFinishOriginal.classList.add("hidden");
   overlayPause.classList.add("hidden");
@@ -2083,10 +3047,23 @@ function handleGameOver(kills, wave, isOriginalFinish = false) {
     statDuration.textContent = formatDuration(durationSeconds);
   }
 
-  if (isOriginalFinish) {
+  if (isRewriteComplete) {
+    if (state.visualMode === "game") {
+      updateBestKillsIfHigher(kills);
+    }
+    gameoverBadge.textContent = "重写完成";
+    gameoverBadge.classList.add("is-success");
+    gameoverTitle.textContent = "重写专项结算";
+    statLabelKills.textContent = state.visualMode === "game" ? "击杀僵尸" : "完成题数";
+    statLabelWave.textContent = "剩余待重写";
+    statKills.textContent = String(state.visualMode === "game" ? kills : state.totalAnsweredInRun);
+    statWave.textContent = `${state.rewriteQueue.length} 词`;
+    if (statZombieIcon) statZombieIcon.classList.toggle("hidden", state.visualMode !== "game");
+    if (statBestKillsRow) statBestKillsRow.classList.add("hidden");
+  } else if (isOriginalFinish) {
     gameoverBadge.textContent = "练习完成";
     gameoverBadge.classList.add("is-success");
-    gameoverTitle.textContent = "极简模式结算";
+    gameoverTitle.textContent = "简洁模式结算";
     statLabelKills.textContent = "完成题数";
     statLabelWave.textContent = "词库等级";
     statKills.textContent = String(state.totalAnsweredInRun);
@@ -2101,13 +3078,37 @@ function handleGameOver(kills, wave, isOriginalFinish = false) {
     gameoverBadge.classList.remove("is-success");
     gameoverTitle.textContent = "本轮特训结算";
     statLabelKills.textContent = "击杀僵尸";
-    statLabelWave.textContent = "到达波次";
+    statLabelWave.textContent = "到达关卡";
     statKills.textContent = String(kills);
-    statWave.textContent = String(wave);
+    statWave.textContent = `第 ${wave} 关`;
     if (statZombieIcon) statZombieIcon.classList.remove("hidden");
     if (statBestKillsRow) statBestKillsRow.classList.remove("hidden");
     if (statBestKillsVal) statBestKillsVal.textContent = String(state.bestKills);
     if (statNewBestTag) statNewBestTag.classList.toggle("hidden", !isNewBest);
+  }
+
+  // Persist missed/skipped words into Rewrite Queue & save run into History
+  if (state.missedWords.length > 0) {
+    addWordsToRewriteQueue(state.missedWords);
+  }
+  if (
+    state.totalAnsweredInRun > 0 ||
+    state.missedWords.length > 0 ||
+    kills > 0 ||
+    durationSeconds >= 3
+  ) {
+    savePracticeRecord({
+      visualMode: state.visualMode,
+      dictationMode: state.currentMode,
+      isRewriteSession: state.practiceTarget === "rewrite",
+      kills: state.visualMode === "game" ? kills : 0,
+      completedCount: state.totalAnsweredInRun,
+      wave: state.visualMode === "game" ? wave : state.currentChunkId,
+      score: state.score,
+      maxStreak: state.maxStreak,
+      durationSeconds,
+      missedWords: state.missedWords.map((w) => ({ ...w }))
+    });
   }
 
   statStreak.textContent = String(state.maxStreak);
@@ -2312,9 +3313,40 @@ function handleTypingKey(key) {
     state.isTransitioning ||
     state.isPaused ||
     state.isCountingDown ||
+    state.isTapFrenzy ||
     state.isGameOver ||
-    (state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP)
+    (state.tutorialActive && !isTutorialInteractiveStep())
   ) {
+    return;
+  }
+
+  // Interactive Tutorial Step 3: Let player intentionally press a wrong letter to trigger zombie rush
+  if (state.tutorialActive && state.tutorialStep === TUTORIAL_RUSH_STEP) {
+    if (!/^[a-zA-Z]$/.test(key)) return;
+    const slot = state.slotElements[0];
+    if (!slot) return;
+    const expectedChar = slot.dataset.expected;
+    const typedChar = key.toLowerCase();
+
+    if (typedChar === expectedChar) {
+      playKeystrokeSound(false);
+      const sampleWrong = expectedChar === "x" ? "Z" : "X";
+      syncTutorialRushStepUI(`你按了正确字母 ${expectedChar.toUpperCase()}！这一步请先故意按错（如 ${sampleWrong}），看看僵尸暴走`);
+      return;
+    }
+
+    playKeystrokeSound(true);
+    slot.classList.remove("tutorial-ghost");
+    slot.textContent = typedChar;
+    slot.classList.add("wrong");
+    setTimeout(() => {
+      if (state.tutorialActive && state.tutorialStep === TUTORIAL_RUSH_STEP) {
+        slot.textContent = "";
+        slot.classList.remove("wrong");
+      }
+    }, 320);
+
+    triggerTutorialRushExperience();
     return;
   }
 
@@ -2385,16 +3417,16 @@ function handleTypingKey(key) {
 // Mode 4: Audio Selection (Preserved 4-Card Flow)
 // =========================================================================
 function setupMode4Choices(correctQuestion) {
-  const tier = getWordLengthTier(state.totalAnsweredInRun);
+  const tier = getActiveWordLengthTier();
   const pool =
     state.vocabSource === "malaysia"
       ? MALAYSIA_CORE_POOL
-      : state.activePool;
+      : getExtendedDictionaryPool();
   const pickedDistractors = pickRandomItems(pool, 3, correctQuestion.en, Math.max(tier.max, 5));
   state.mode4Options = shuffleArray([correctQuestion, ...pickedDistractors]);
 
   choiceCards.forEach((card, index) => {
-    card.classList.remove("correct", "wrong", "tutorial-target");
+    card.classList.remove("correct", "wrong", "tutorial-target", "tutorial-wrong-target");
     const option = state.mode4Options[index];
     preloadEnglishWordAudio(option.en);
     const playBtn = card.querySelector(".play-choice-btn");
@@ -2406,15 +3438,32 @@ function setupMode4Choices(correctQuestion) {
 
     playBtn.onclick = (e) => {
       e.stopPropagation();
-      if (state.isPaused || state.isCountingDown || state.isGameOver || (state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP)) return;
+      if (state.isPaused || state.isCountingDown || state.isTapFrenzy || state.isGameOver || (state.tutorialActive && !isTutorialInteractiveStep())) return;
       playKeystrokeSound(false);
       speakText(option.en, "en-US");
     };
 
     selectBtn.onclick = () => {
-      if (state.isTransitioning || state.isPaused || state.isCountingDown || state.isGameOver || (state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP)) {
+      if (state.isTransitioning || state.isPaused || state.isCountingDown || state.isTapFrenzy || state.isGameOver || (state.tutorialActive && !isTutorialInteractiveStep())) {
         return;
       }
+
+      // Interactive Tutorial Step 3: Let player intentionally pick a wrong card to experience zombie rush
+      if (state.tutorialActive && state.tutorialStep === TUTORIAL_RUSH_STEP) {
+        if (option.en === correctQuestion.en) {
+          playKeystrokeSound(false);
+          syncTutorialRushStepUI("这是正确答案！这一步请先故意点击红色高亮的错误卡片，体验僵尸暴走");
+          return;
+        }
+        playKeystrokeSound(true);
+        card.classList.add("wrong");
+        setTimeout(() => {
+          card.classList.remove("wrong");
+        }, 380);
+        triggerTutorialRushExperience();
+        return;
+      }
+
       if (option.en === correctQuestion.en) {
         card.classList.remove("tutorial-target");
         card.classList.add("correct");
@@ -2453,12 +3502,25 @@ rollerViewport.addEventListener("click", () => {
   if (
     state.currentMode !== 4 &&
     !state.isPaused &&
+    !state.isTapFrenzy &&
     !state.isGameOver &&
-    !(state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP)
+    !(state.tutorialActive && !isTutorialInteractiveStep())
   ) {
     mobileInput.focus({ preventScroll: true });
   }
 });
+
+// Battlefield canvas direct click / tap shooting during 5-second Boss Knockdown
+if (survivorCanvas) {
+  survivorCanvas.addEventListener("pointerdown", (e) => {
+    if (!window.SurvivorEngine || !window.SurvivorEngine.isTapFrenzyActive()) return;
+    e.preventDefault();
+    const rect = survivorCanvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    window.SurvivorEngine.handleCanvasTap(x, y);
+  });
+}
 
 mobileInput.addEventListener("input", () => {
   const val = mobileInput.value;
@@ -2486,6 +3548,82 @@ if (window.visualViewport) {
 // =========================================================================
 // Event Listeners
 // =========================================================================
+
+// Page 1: Home Page Menu & Top-Right Rewrite Alert Button
+if (btnHomeStart) {
+  btnHomeStart.addEventListener("click", () => {
+    playKeystrokeSound(false);
+    state.practiceTarget = "normal";
+    state.rewriteCustomWords = null;
+    syncRewriteBanners();
+    navigateTo("page-visual-mode");
+  });
+}
+
+if (btnHomeHistory) {
+  btnHomeHistory.addEventListener("click", () => {
+    playKeystrokeSound(false);
+    openHistoryPage("records");
+  });
+}
+
+if (btnHomeSettings) {
+  btnHomeSettings.addEventListener("click", () => {
+    playKeystrokeSound(false);
+    navigateTo("page-settings");
+  });
+}
+
+if (btnHomeRewrite) {
+  btnHomeRewrite.addEventListener("click", () => {
+    playKeystrokeSound(false);
+    openHistoryPage("rewrite");
+  });
+}
+
+// History Page Tabs & Actions
+if (tabBtnRewrite) {
+  tabBtnRewrite.addEventListener("click", () => {
+    playKeystrokeSound(false);
+    state.historyTab = "rewrite";
+    renderHistoryPage();
+  });
+}
+
+if (tabBtnRecords) {
+  tabBtnRecords.addEventListener("click", () => {
+    playKeystrokeSound(false);
+    state.historyTab = "records";
+    renderHistoryPage();
+  });
+}
+
+if (btnStartRewriteAll) {
+  btnStartRewriteAll.addEventListener("click", () => {
+    playKeystrokeSound(false);
+    launchRewriteSelection(null);
+  });
+}
+
+if (btnClearRewrite) {
+  btnClearRewrite.addEventListener("click", () => {
+    playKeystrokeSound(false);
+    state.rewriteQueue = [];
+    saveRewriteQueue();
+    renderHistoryPage();
+  });
+}
+
+if (btnClearRecords) {
+  btnClearRecords.addEventListener("click", () => {
+    playKeystrokeSound(false);
+    state.historyRecords = [];
+    saveHistoryRecords();
+    renderHistoryPage();
+  });
+}
+
+// Page 2: Visual Mode Selection (简洁模式 / 僵尸模式)
 btnModeOriginal.addEventListener("click", () => {
   playKeystrokeSound(false);
   state.visualMode = "original";
@@ -2532,10 +3670,12 @@ btnReplayTutorial.addEventListener("click", () => {
   try {
     localStorage.removeItem(TUTORIAL_STORAGE_KEY);
   } catch (_) {}
+  state.practiceTarget = "normal";
+  state.rewriteCustomWords = null;
   state.visualMode = "game";
   syncVisualModeUI();
   const modeToRun = state.history.includes("page-game") ? state.currentMode : 1;
-  state.history = ["page-home", "page-modes"];
+  state.history = ["page-home", "page-visual-mode", "page-modes"];
   startGameMode(modeToRun, { forceTutorial: true });
 });
 
@@ -2571,9 +3711,17 @@ btnRetry.addEventListener("click", () => {
 btnSwitchMode.addEventListener("click", () => {
   playKeystrokeSound(false);
   window.SurvivorEngine.stop();
-  state.history = ["page-home", "page-modes"];
+  state.history = ["page-home", "page-visual-mode", "page-modes"];
   updateNavigationUI();
 });
+
+if (btnGameoverHistory) {
+  btnGameoverHistory.addEventListener("click", () => {
+    playKeystrokeSound(false);
+    const targetTab = state.missedWords.length > 0 ? "rewrite" : "records";
+    openHistoryPage(targetTab, true);
+  });
+}
 
 function syncBgmToggleUI() {
   if (!btnBgmToggle) return;
@@ -2613,15 +3761,34 @@ window.addEventListener("keydown", (e) => {
   const currentPage = state.history[state.history.length - 1];
   if (currentPage !== "page-game" || state.isGameOver) return;
 
-  // During non-interactive tutorial steps 1-4, Enter/Space advances smoothly
-  if (state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP) {
+  // During non-interactive tutorial steps (1, 2, 4), Enter/Space advances smoothly
+  if (state.tutorialActive && !isTutorialInteractiveStep()) {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       playKeystrokeSound(false);
-      state.tutorialStep++;
+      const nextStep = state.tutorialStep + 1;
+      if (nextStep === TUTORIAL_RUSH_STEP) {
+        state.tutorialRushTriggered = false;
+      }
+      state.tutorialStep = nextStep;
+      if (nextStep === TUTORIAL_PRACTICE_STEP) {
+        loadQuestion(TUTORIAL_WORD);
+      }
       renderTutorialStep();
     }
     return;
+  }
+
+  // During interactive Step 3, Enter/Space advances only AFTER player has experienced the rush
+  if (state.tutorialActive && state.tutorialStep === TUTORIAL_RUSH_STEP) {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (state.tutorialRushTriggered) {
+        playKeystrokeSound(false);
+        advanceFromTutorialRushStep();
+      }
+      return;
+    }
   }
 
   if (e.key === "Escape") {
@@ -2632,7 +3799,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
 
-  if (state.isPaused || state.isCountingDown) return;
+  if (state.isPaused || state.isCountingDown || state.isTapFrenzy) return;
 
   if (e.key === "Tab") {
     e.preventDefault();

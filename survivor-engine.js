@@ -1048,9 +1048,611 @@
   // -----------------------------------------------------------------------
   // Draw Survivor.io Style Zombie (4 variants + Frozen Ice Cube Overlay)
   // -----------------------------------------------------------------------
+  function drawFootballHelmet(ctx, x, y, scale = 1, cracked = false) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+
+    // Helmet outer crimson shell
+    ctx.fillStyle = "#b91c1c";
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 16.5, Math.PI * 0.92, Math.PI * 2.12);
+    ctx.lineTo(15, 7);
+    ctx.lineTo(4, 7);
+    ctx.lineTo(1, 1);
+    ctx.lineTo(-14, 1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Crisp white racing stripe across helmet crown
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(0, -2, 13.5, Math.PI * 1.15, Math.PI * 1.82);
+    ctx.lineTo(8, -11);
+    ctx.lineTo(-9, -11);
+    ctx.closePath();
+    ctx.fill();
+
+    // Gold/white side emblem dot
+    ctx.fillStyle = "#facc15";
+    ctx.beginPath();
+    ctx.arc(6.5, -2.5, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Steel faceguard cage protecting the front-left of the face
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-14, 0);
+    ctx.lineTo(-19, 2);
+    ctx.lineTo(-18, 9);
+    ctx.lineTo(-5, 9);
+    ctx.moveTo(-19, 5.5);
+    ctx.lineTo(-7, 5.5);
+    ctx.moveTo(-13, 1);
+    ctx.lineTo(-13, 9);
+    ctx.stroke();
+
+    // Dark outline accents for cage readability
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(-18.5, 1.5, 11.5, 7.5);
+
+    if (cracked) {
+      ctx.strokeStyle = "#111111";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-4, -14);
+      ctx.lineTo(0, -7);
+      ctx.lineTo(-4, -2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function drawBossHead(ctx, boss, time, scale, isFrozen = false, isTargeted = false) {
+    const s = scale * 1.05;
+    const isHurt = boss.hurtTimer > 0;
+    const isDowned = boss.knockdownTimer > 0 && !boss.defeated;
+    const isSummoning = boss.summonAnimTimer > 0 && !isDowned && !boss.defeated;
+    const mouthOpen = isSummoning
+      ? Math.sin(Math.min(1, 1 - boss.summonAnimTimer / 1.15) * Math.PI)
+      : 0;
+    const bob = isFrozen || isDowned || boss.defeated ? 0 : Math.sin(time * 3.1) * 4.5 * s;
+    const dropY = isDowned ? 22 * s : boss.defeated ? 10 * s : 0;
+    const recoilX = isHurt ? Math.sin(boss.hurtTimer * 52) * 4.5 * s + 7 * s * Math.min(1, boss.hurtTimer / 0.25) : 0;
+    const baseTilt = isDowned ? -0.26 : boss.defeated ? 0.12 : 0;
+    const recoilTilt = baseTilt + (isHurt ? 0.08 * Math.min(1, boss.hurtTimer / 0.25) : 0);
+
+    ctx.save();
+    ctx.translate(boss.x + recoilX, boss.y + bob + dropY);
+    ctx.scale(s, s);
+    ctx.rotate(recoilTilt);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+
+    // Ground menacing shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.34)";
+    ctx.beginPath();
+    ctx.ellipse(-6, 62 - (bob + dropY) / s, 54, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Heavy mechanical collar / neck tube connecting to right edge (PvZ Zomboss silhouette)
+    ctx.fillStyle = "#334155";
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 4;
+    roundRectPath(ctx, 22, -26, 56, 56, 12);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#64748b";
+    roundRectPath(ctx, 30, -18, 12, 40, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Articulated Lower Jaw (drops wide open when summoning zombies!)
+    const jawDrop = mouthOpen * 26;
+    ctx.save();
+    ctx.translate(-8, 22 + jawDrop);
+    ctx.fillStyle = boss.skinColor;
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 4;
+    roundRectPath(ctx, -38, -6, 64, 28, 13);
+    ctx.fill();
+    ctx.stroke();
+
+    // Lower jaw jagged teeth when mouth opens
+    if (jawDrop > 2) {
+      ctx.fillStyle = "#fef9c3";
+      ctx.strokeStyle = "#111111";
+      ctx.lineWidth = 2.2;
+      for (let tx = -28; tx <= 10; tx += 12) {
+        ctx.beginPath();
+        ctx.moveTo(tx, -5);
+        ctx.lineTo(tx + 5, -15);
+        ctx.lineTo(tx + 10, -5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // Dark cavernous open mouth & glowing summon throat behind upper skull
+    if (jawDrop > 2 || isHurt) {
+      const cavityH = Math.max(isHurt ? 18 : 0, jawDrop + 16);
+      ctx.fillStyle = "#2b0918";
+      ctx.strokeStyle = "#111111";
+      ctx.lineWidth = 3.5;
+      roundRectPath(ctx, -44, 6, 56, cavityH, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      if (jawDrop > 4) {
+        const glowGrad = ctx.createRadialGradient(-18, 12 + cavityH * 0.45, 3, -18, 12 + cavityH * 0.45, 28);
+        glowGrad.addColorStop(0, "rgba(163, 230, 53, 0.92)");
+        glowGrad.addColorStop(0.55, "rgba(132, 204, 22, 0.45)");
+        glowGrad.addColorStop(1, "rgba(132, 204, 22, 0)");
+        ctx.fillStyle = glowGrad;
+        ctx.beginPath();
+        ctx.arc(-18, 12 + cavityH * 0.45, 28, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Main Colossal Zombie Cranium (PvZ giant head shape)
+    ctx.fillStyle = boss.skinColor;
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.moveTo(-46, 12);
+    ctx.quadraticCurveTo(-52, -38, -14, -52);
+    ctx.quadraticCurveTo(28, -56, 36, -12);
+    ctx.quadraticCurveTo(38, 16, 16, 20);
+    ctx.lineTo(-42, 18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Forehead brain-ridge wrinkles (when not fully covered by helmet)
+    if (!boss.hasHelmet) {
+      ctx.strokeStyle = "rgba(17, 24, 39, 0.45)";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-26, -34);
+      ctx.quadraticCurveTo(-8, -40, 12, -33);
+      ctx.moveTo(-22, -25);
+      ctx.quadraticCurveTo(-6, -30, 10, -24);
+      ctx.stroke();
+    }
+
+    // Upper jagged teeth along upper lip
+    ctx.fillStyle = "#fef9c3";
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 2.2;
+    for (let tx = -38; tx <= 2; tx += 12) {
+      ctx.beginPath();
+      ctx.moveTo(tx, 16);
+      ctx.lineTo(tx + 5, 25);
+      ctx.lineTo(tx + 10, 16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Boss Facial Expressions: Hurt / Stunned Downed vs Summoning vs Menacing Idle
+    if (isHurt || isDowned || boss.defeated) {
+      // Squeezed "> <" pain / knocked-out eyes
+      ctx.strokeStyle = "#111111";
+      ctx.lineWidth = 4.5;
+      // Left eye ">"
+      ctx.beginPath();
+      ctx.moveTo(-36, -14);
+      ctx.lineTo(-24, -7);
+      ctx.lineTo(-36, 0);
+      ctx.stroke();
+      // Right eye "<"
+      ctx.beginPath();
+      ctx.moveTo(4, -14);
+      ctx.lineTo(-8, -7);
+      ctx.lineTo(4, 0);
+      ctx.stroke();
+
+      // Comic pain burst marks when actively taking hits
+      if (isHurt) {
+        ctx.strokeStyle = "#fef08a";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-54, -22);
+        ctx.lineTo(-64, -28);
+        ctx.moveTo(-56, -8);
+        ctx.lineTo(-67, -8);
+        ctx.stroke();
+      }
+    } else {
+      // Glowing fierce eyes (bigger & wider when roaring to summon!)
+      const eyeR = isSummoning ? 11.5 : 9.5;
+      ctx.fillStyle = isSummoning ? "#fef08a" : "#fde047";
+      ctx.strokeStyle = "#111111";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(-28, -8, eyeR, 0, Math.PI * 2);
+      ctx.arc(-2, -8, eyeR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Angry crimson pupils staring down the hero
+      ctx.fillStyle = "#dc2626";
+      ctx.beginPath();
+      ctx.arc(-31, -8, isSummoning ? 4.8 : 4, 0, Math.PI * 2);
+      ctx.arc(-5, -8, isSummoning ? 4.8 : 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#111111";
+      ctx.beginPath();
+      ctx.arc(-32, -8, 2, 0, Math.PI * 2);
+      ctx.arc(-6, -8, 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Heavy furrowed villain eyebrows
+      ctx.strokeStyle = "#111111";
+      ctx.lineWidth = 4.5;
+      const browLift = isSummoning ? -4 : 0;
+      ctx.beginPath();
+      ctx.moveTo(-40, -22 + browLift);
+      ctx.lineTo(-18, -15 + browLift);
+      ctx.moveTo(10, -22 + browLift);
+      ctx.lineTo(-12, -15 + browLift);
+      ctx.stroke();
+    }
+
+    // Tier 2+ Boss Armored Helmet (Stage 20+ distinctive upgrade!)
+    if (boss.hasHelmet) {
+      ctx.save();
+      ctx.fillStyle = boss.helmetColor;
+      ctx.strokeStyle = "#111111";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(-4, -18, 46, Math.PI * 1.02, Math.PI * 2.04);
+      ctx.lineTo(42, -4);
+      ctx.lineTo(14, -10);
+      ctx.lineTo(10, -22);
+      ctx.lineTo(-46, -20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Bold gold/white racing stripes on giant helmet
+      ctx.fillStyle = boss.tier >= 3 ? "#facc15" : "#ffffff";
+      ctx.beginPath();
+      ctx.arc(-4, -22, 41, Math.PI * 1.24, Math.PI * 1.76);
+      ctx.lineTo(22, -48);
+      ctx.lineTo(-30, -48);
+      ctx.closePath();
+      ctx.fill();
+
+      // Metallic rivets & cheek armor plate
+      ctx.fillStyle = "#cbd5e1";
+      ctx.strokeStyle = "#111111";
+      ctx.lineWidth = 2.5;
+      roundRectPath(ctx, 12, -22, 26, 22, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Heavy steel faceguard bar across forehead/jaw bridge
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(-44, -16);
+      ctx.lineTo(-54, -12);
+      ctx.lineTo(-52, 4);
+      ctx.lineTo(-32, 4);
+      ctx.stroke();
+
+      // Tier 3+ Overlord Spikes & Glowing Red Visor
+      if (boss.hasSpikes) {
+        ctx.fillStyle = "#facc15";
+        ctx.strokeStyle = "#111111";
+        ctx.lineWidth = 3;
+        [-22, -4, 14].forEach((sx) => {
+          ctx.beginPath();
+          ctx.moveTo(sx - 7, -56);
+          ctx.lineTo(sx, -74);
+          ctx.lineTo(sx + 7, -56);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        });
+      }
+      if (boss.hasVisor && !isHurt) {
+        ctx.fillStyle = "rgba(239, 68, 68, 0.52)";
+        ctx.strokeStyle = "#f87171";
+        ctx.lineWidth = 2;
+        roundRectPath(ctx, -43, -18, 52, 16, 6);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Cracks on helmet when Boss is below 50% HP
+      if (boss.helmetBroken) {
+        ctx.strokeStyle = "#111111";
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(-18, -56);
+        ctx.lineTo(-10, -42);
+        ctx.lineTo(-20, -32);
+        ctx.lineTo(-12, -22);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // White/red damage flash overlay when struck
+    if (isHurt) {
+      ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.45, boss.hurtTimer * 0.9)})`;
+      ctx.beginPath();
+      ctx.arc(-8, -10, 48, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Frosty sheen when Freeze pauses Boss summoning
+    if (isFrozen) {
+      ctx.fillStyle = "rgba(103, 232, 249, 0.34)";
+      ctx.strokeStyle = "#22d3ee";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(-8, -8, 50, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Orbiting cartoon dizzy stars + pulsing tap prompt while Boss is knocked down!
+    if (isDowned) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(250, 204, 21, 0.72)";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(-10, -56, 30, 8, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      for (let st = 0; st < 3; st++) {
+        const ang = time * 5.2 + (st * Math.PI * 2) / 3;
+        const sx = -10 + Math.cos(ang) * 30;
+        const sy = -56 + Math.sin(ang) * 8;
+        ctx.fillStyle = "#facc15";
+        ctx.strokeStyle = "#111111";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Pulsing tap crosshair ring inviting rapid clicks/taps!
+      const tapPulse = 1 + Math.sin(time * 16) * 0.08;
+      ctx.strokeStyle = "#fde047";
+      ctx.lineWidth = 3.2;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(-14, -4, 46 * tapPulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // Yellow target crosshair when hero is directly locked onto the Boss
+    if (isTargeted && !boss.defeated && !isDowned) {
+      ctx.strokeStyle = "rgba(250, 204, 21, 0.92)";
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(-20, -4, 30, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function drawBossTauntBubble(ctx, boss, m) {
+    if (!boss || !boss.defeated || !boss.retreatTaunt) return;
+    ctx.save();
+    ctx.font = "900 13px sans-serif";
+    const text = boss.retreatTaunt;
+    const textW = ctx.measureText(text).width;
+    const bw = Math.min(m.W - 40, Math.max(180, Math.ceil(textW) + 28));
+    const bh = 38;
+    const bx = Math.max(16, Math.min(m.W - bw - 16, boss.x - bw - 48 * m.entityScale));
+    const by = Math.max(m.roadTop + 4, boss.y - 68 * m.entityScale);
+
+    // Comic white speech bubble with bold black border
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 3;
+    roundRectPath(ctx, bx, by, bw, bh, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    // Tail pointing right toward the retreating Boss
+    ctx.beginPath();
+    ctx.moveTo(bx + bw - 4, by + bh * 0.45);
+    ctx.lineTo(bx + bw + 14, by + bh * 0.65);
+    ctx.lineTo(bx + bw - 4, by + bh * 0.78);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Seam cover inside bubble
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(bx + bw - 7, by + bh * 0.46, 6, bh * 0.31);
+
+    ctx.fillStyle = "#18181b";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, bx + bw / 2, by + bh / 2 + 1);
+    ctx.restore();
+  }
+
+  function drawBossHealthBar(ctx, boss, m, isFrozen = false) {
+    if (!boss || boss.defeated) return;
+    const barW = Math.min(350, Math.max(220, m.W * 0.46));
+    const barH = 14;
+    const padX = 12;
+    const panelW = barW + padX * 2;
+    const panelH = 56;
+    const px = Math.round((m.W - panelW) / 2);
+    const py = m.W >= 660 ? 8 : 44;
+    const isDowned = boss.knockdownTimer > 0;
+
+    const jitterX = boss.hurtTimer > 0 ? Math.sin(boss.hurtTimer * 50) * 3 : 0;
+
+    ctx.save();
+    ctx.translate(jitterX, 0);
+
+    // Imposing dark crimson-gold panel backdrop
+    ctx.fillStyle = isDowned ? "rgba(69, 26, 3, 0.94)" : "rgba(15, 23, 42, 0.9)";
+    ctx.strokeStyle = isDowned ? "#facc15" : boss.hurtTimer > 0 ? "#fef08a" : "#f59e0b";
+    ctx.lineWidth = 2.8;
+    roundRectPath(ctx, px, py, panelW, panelH, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    // Header row: Boss badge + name + HP readout
+    ctx.fillStyle = isDowned ? "#f59e0b" : "#ef4444";
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 1.6;
+    roundRectPath(ctx, px + padX, py + 5, 42, 15, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isDowned ? "#18181b" : "#ffffff";
+    ctx.font = "900 10px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(isDowned ? "倒地!" : "BOSS", px + padX + 21, py + 13);
+
+    ctx.fillStyle = "#fef08a";
+    ctx.font = "900 12px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(boss.name, px + padX + 49, py + 13);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 12px ui-monospace, SFMono-Regular, Menlo, sans-serif";
+    ctx.textAlign = "right";
+    ctx.fillText(`${boss.hp} / ${boss.maxHp}`, px + panelW - padX, py + 13);
+
+    // Main HP bar track
+    const bx = px + padX;
+    const by = py + 23;
+    ctx.fillStyle = "#1e293b";
+    ctx.strokeStyle = "#09090b";
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, bx, by, barW, barH, 6);
+    ctx.fill();
+
+    // Lagging white-amber damage drain bar
+    const lagRatio = Math.max(0, Math.min(1, boss.displayHp / boss.maxHp));
+    if (lagRatio > 0) {
+      ctx.fillStyle = "#fef08a";
+      roundRectPath(ctx, bx + 1, by + 1, Math.max(0, (barW - 2) * lagRatio), barH - 2, 5);
+      ctx.fill();
+    }
+
+    // Active crimson-to-orange HP gradient fill
+    const hpRatio = Math.max(0, Math.min(1, boss.hp / boss.maxHp));
+    if (hpRatio > 0) {
+      const grad = ctx.createLinearGradient(bx, by, bx + barW, by);
+      grad.addColorStop(0, "#dc2626");
+      grad.addColorStop(0.55, "#ef4444");
+      grad.addColorStop(1, "#f97316");
+      ctx.fillStyle = grad;
+      roundRectPath(ctx, bx + 1, by + 1, Math.max(0, (barW - 2) * hpRatio), barH - 2, 5);
+      ctx.fill();
+    }
+
+    // 10 crisp major HP percentage ticks
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.55)";
+    ctx.lineWidth = 1.4;
+    for (let seg = 1; seg < 10; seg++) {
+      const sx = bx + (barW * seg) / 10;
+      ctx.beginPath();
+      ctx.moveTo(sx, by + 1);
+      ctx.lineTo(sx, by + barH - 1);
+      ctx.stroke();
+    }
+
+    // Outer stroke of HP bar
+    ctx.strokeStyle = "#09090b";
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, bx, by, barW, barH, 6);
+    ctx.stroke();
+
+    // Bottom sub-row: either 5s Tap Frenzy countdown bar OR 5-hit Knockdown (Stagger) pip gauge
+    const subY = by + barH + 5;
+    if (isDowned) {
+      const frenzyRatio = Math.max(0, Math.min(1, boss.knockdownTimer / boss.tapFrenzyDuration));
+      ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+      roundRectPath(ctx, bx, subY, barW, 10, 5);
+      ctx.fill();
+      ctx.fillStyle = "#facc15";
+      roundRectPath(ctx, bx + 1, subY + 1, Math.max(0, (barW - 2) * frenzyRatio), 8, 4);
+      ctx.fill();
+
+      ctx.fillStyle = "#18181b";
+      ctx.font = "900 9.5px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(
+        `⚡ 狂点射击! ${boss.knockdownTimer.toFixed(1)}s · 已点 ${boss.tapHitsThisWindow} 下`,
+        bx + barW / 2,
+        subY + 5.5
+      );
+    } else {
+      // 5-pip Stagger / Knockdown Gauge on the left
+      ctx.fillStyle = "#fde68a";
+      ctx.font = "800 9.5px sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`击倒 ${boss.staggerHits}/${boss.staggerThreshold}`, bx, subY + 5);
+
+      const pipsStartX = bx + 54;
+      const pipW = 14;
+      const pipGap = 4;
+      for (let i = 0; i < boss.staggerThreshold; i++) {
+        const filled = i < boss.staggerHits;
+        ctx.fillStyle = filled ? "#facc15" : "rgba(255, 255, 255, 0.16)";
+        ctx.strokeStyle = "#09090b";
+        ctx.lineWidth = 1.2;
+        roundRectPath(ctx, pipsStartX + i * (pipW + pipGap), subY + 1, pipW, 8, 3);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Compact summon countdown strip on the right
+      const summonX = pipsStartX + boss.staggerThreshold * (pipW + pipGap) + 10;
+      const summonW = Math.max(36, bx + barW - summonX);
+      const summonProgress =
+        boss.summonAnimTimer > 0
+          ? 1
+          : Math.max(0, Math.min(1, 1 - boss.summonTimer / boss.summonInterval));
+      ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+      roundRectPath(ctx, summonX, subY + 2, summonW, 6, 3);
+      ctx.fill();
+      ctx.fillStyle = isFrozen ? "#22d3ee" : "#84cc16";
+      roundRectPath(ctx, summonX, subY + 2, Math.max(0, summonW * summonProgress), 6, 3);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  // -----------------------------------------------------------------------
   function drawZombieSprite(ctx, z, time, isRushing, scale, isFrozen = false) {
-    const zScale = scale * (z.type === "brute" ? 1.18 : 1.0);
-    const freq = isRushing ? 16 : 7.2;
+    const zScale =
+      scale * (z.type === "football" ? 1.12 : z.type === "brute" ? 1.18 : 1.0);
+    const freq = isRushing ? 16 : z.type === "football" ? 8.6 : 7.2;
     const bob = isFrozen ? 0 : Math.abs(Math.sin(time * freq + z.phase)) * 4.2;
     const tilt = isFrozen ? 0 : Math.sin(time * freq + z.phase) * 0.085;
 
@@ -1079,13 +1681,17 @@
     ctx.fill();
 
     const skin =
-      z.type === "helmet"
+      z.type === "football"
+        ? "#84cc16"
+        : z.type === "helmet"
         ? "#94a3b8"
         : z.type === "brute"
         ? "#a855f7"
         : "#84cc16";
     const shirt =
-      z.type === "cone"
+      z.type === "football"
+        ? "#b91c1c"
+        : z.type === "cone"
         ? "#7c3aed"
         : z.type === "helmet"
         ? "#334155"
@@ -1101,10 +1707,31 @@
     ctx.fill();
     ctx.stroke();
 
+    // Football Elite Broad Shoulder Pads (behind torso outline)
+    if (z.type === "football") {
+      ctx.fillStyle = "#dc2626";
+      ctx.strokeStyle = "#111111";
+      ctx.lineWidth = 3;
+      roundRectPath(ctx, -18, -3, 36, 12, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(-15, -1, 5, 8);
+      ctx.fillRect(10, -1, 5, 8);
+    }
+
     // Main Bean Torso
     ctx.fillStyle = shirt;
     roundRectPath(ctx, -14, -20, 28, 35, 10);
     ctx.fill();
+
+    // Football Jersey White Chest Stripe
+    if (z.type === "football") {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(-10, 4, 20, 4);
+      ctx.fillStyle = "#facc15";
+      ctx.fillRect(-4, 9, 8, 3);
+    }
 
     // Upper Head Fill
     ctx.fillStyle = skin;
@@ -1124,7 +1751,8 @@
     ctx.stroke();
 
     // Eyes (facing left)
-    ctx.fillStyle = z.type === "helmet" || z.type === "brute" ? "#ef4444" : "#fef08a";
+    ctx.fillStyle =
+      z.type === "football" || z.type === "helmet" || z.type === "brute" ? "#ef4444" : "#fef08a";
     ctx.beginPath();
     ctx.arc(-7, -9, 3.6, 0, Math.PI * 2);
     ctx.arc(3, -9, 3.6, 0, Math.PI * 2);
@@ -1139,7 +1767,30 @@
     ctx.fill();
 
     // Headgear Accessories
-    if (z.type === "cone") {
+    if (z.type === "football") {
+      if (!z.armorBroken) {
+        drawFootballHelmet(ctx, 0, -14, 1.0, false);
+      } else {
+        // Unhelmeted scruffy hair tuft + angry brows so player sees 1 HP remaining immediately!
+        ctx.strokeStyle = "#111111";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(-11, -14);
+        ctx.lineTo(-4, -12);
+        ctx.moveTo(7, -14);
+        ctx.lineTo(0, -12);
+        ctx.stroke();
+        ctx.fillStyle = "#1e293b";
+        ctx.beginPath();
+        ctx.moveTo(-6, -20);
+        ctx.lineTo(-2, -26);
+        ctx.lineTo(2, -21);
+        ctx.lineTo(6, -25);
+        ctx.lineTo(8, -20);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (z.type === "cone") {
       ctx.fillStyle = "#f97316";
       ctx.strokeStyle = "#111111";
       ctx.lineWidth = 3;
@@ -1174,6 +1825,32 @@
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+    }
+
+    // Brief white damage flash on armored hit
+    if (z.hurtFlash > 0) {
+      ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.65, z.hurtFlash * 2.5)})`;
+      roundRectPath(ctx, -16, -22, 32, 38, 10);
+      ctx.fill();
+    }
+
+    // Compact Multi-HP Pip Bar for Elites (shows 2 pips -> 1 pip cleanly!)
+    if ((z.maxHp || 1) > 1) {
+      const pipCount = z.maxHp;
+      const pipW = 10;
+      const pipGap = 3;
+      const totalW = pipCount * pipW + (pipCount - 1) * pipGap;
+      const startX = -totalW / 2;
+      const barY = z.armorBroken ? -33 : -37;
+      for (let p = 0; p < pipCount; p++) {
+        const filled = p < (z.hp || 0);
+        ctx.fillStyle = filled ? (p === 1 ? "#facc15" : "#ef4444") : "rgba(15, 23, 42, 0.65)";
+        ctx.strokeStyle = "#111111";
+        ctx.lineWidth = 1.6;
+        roundRectPath(ctx, startX + p * (pipW + pipGap), barY, pipW, 4.8, 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     }
 
     // Lock-on target reticle if nearest zombie
@@ -1218,10 +1895,157 @@
   }
 
   // -----------------------------------------------------------------------
+  // Stage, Elite & Boss Configuration Catalogs (Extensible Architecture)
+  // -----------------------------------------------------------------------
+  const STAGE_BASE_LAYOUTS = {
+    1: { normal: 5, elite: 0 },
+    2: { normal: 7, elite: 0 },
+    3: { normal: 6, elite: 2 },
+    4: { normal: 7, elite: 3 },
+    5: { normal: 8, elite: 3 },
+    6: { normal: 8, elite: 4 },
+    7: { normal: 9, elite: 4 },
+    8: { normal: 10, elite: 5 },
+    9: { normal: 10, elite: 6 }
+  };
+
+  const ELITE_CATALOG = {
+    football: {
+      id: "football",
+      maxHp: 2,
+      hasArmor: true,
+      speedMult: 1.06,
+      scaleMult: 1.12
+    }
+  };
+
+  function getBossConfigForStage(stage) {
+    const bossTier = Math.max(1, Math.floor(stage / 10));
+    const maxHp = 100 + (bossTier - 1) * 50; // Stage 10: 100, Stage 20: 150, Stage 30: 200...
+    const summonInterval = Math.max(9.0, 12.0 - Math.max(0, bossTier - 2) * 0.8);
+
+    if (bossTier === 1) {
+      return {
+        tier: 1,
+        variant: "giant_head",
+        name: "巨首尸王",
+        maxHp,
+        staggerThreshold: 5,
+        tapFrenzyDuration: 5.0,
+        summonInterval,
+        eliteEveryN: 0,
+        hasHelmet: false,
+        hasVisor: false,
+        hasSpikes: false,
+        skinColor: "#84cc16",
+        helmetColor: "#b91c1c",
+        retreatTaunt: "可恶！别得意，第 20 关我会戴着铁盔回来！"
+      };
+    }
+
+    if (bossTier === 2) {
+      return {
+        tier: 2,
+        variant: "helmet_warlord",
+        name: "铁盔暴君",
+        maxHp,
+        staggerThreshold: 5,
+        tapFrenzyDuration: 5.0,
+        summonInterval,
+        eliteEveryN: 3, // Every 2 normal zombies -> 1 elite zombie
+        hasHelmet: true,
+        hasVisor: false,
+        hasSpikes: false,
+        skinColor: "#65a30d",
+        helmetColor: "#b91c1c",
+        retreatTaunt: "不可能！我的铁盔居然撑不住…第 30 关等着瞧！"
+      };
+    }
+
+    return {
+      tier: bossTier,
+      variant: "cyber_overlord",
+      name: `重装尸皇 Lv.${bossTier}`,
+      maxHp,
+      staggerThreshold: 5,
+      tapFrenzyDuration: 5.0,
+      summonInterval,
+      eliteEveryN: 2, // Alternating normal & elite on high endless tiers
+      hasHelmet: true,
+      hasVisor: true,
+      hasSpikes: true,
+      skinColor: "#4d7c0f",
+      helmetColor: "#1e293b",
+      retreatTaunt: `哼…记住今天，第 ${(bossTier + 1) * 10} 关我会更强地回来！`
+    };
+  }
+
+  function getStageConfig(stage) {
+    const safeStage = Math.max(1, Math.floor(stage));
+    const slot = ((safeStage - 1) % 10) + 1;
+    const cycle = Math.floor((safeStage - 1) / 10);
+
+    if (slot === 10) {
+      return {
+        stage: safeStage,
+        isBoss: true,
+        boss: getBossConfigForStage(safeStage)
+      };
+    }
+
+    const base = STAGE_BASE_LAYOUTS[slot] || { normal: 8, elite: 2 };
+    const normalCount = base.normal + cycle * 2;
+    const eliteCount = cycle > 0 ? Math.max(2, base.elite + cycle * 2) : base.elite;
+
+    return {
+      stage: safeStage,
+      isBoss: false,
+      normalCount,
+      eliteCount,
+      totalCount: normalCount + eliteCount
+    };
+  }
+
+  function buildStageSpawnQueue(stageCfg) {
+    const queue = [];
+    const total = stageCfg.normalCount + stageCfg.eliteCount;
+    if (stageCfg.eliteCount <= 0) {
+      for (let i = 0; i < total; i++) {
+        queue.push({ kind: "normal", eliteType: null });
+      }
+      return queue;
+    }
+
+    // Spread elites evenly across the stage while keeping the opening zombie normal
+    const elitePositions = new Set();
+    const usableSlots = Math.max(1, total - 1);
+    for (let e = 0; e < stageCfg.eliteCount; e++) {
+      let pos = 1 + Math.floor(((e + 0.5) * usableSlots) / stageCfg.eliteCount);
+      while (elitePositions.has(pos) && pos < total - 1) pos++;
+      while (elitePositions.has(pos) && pos > 1) pos--;
+      elitePositions.add(pos);
+    }
+
+    const eliteKeys = Object.keys(ELITE_CATALOG);
+    for (let i = 0; i < total; i++) {
+      if (elitePositions.has(i)) {
+        const eliteType = eliteKeys[i % eliteKeys.length] || "football";
+        queue.push({ kind: "elite", eliteType });
+      } else {
+        queue.push({ kind: "normal", eliteType: null });
+      }
+    }
+    return queue;
+  }
+
+  // -----------------------------------------------------------------------
   // Main Real-time Game Engine Instance
   // -----------------------------------------------------------------------
   const SurvivorEngine = {
     HERO_CATALOG,
+    ELITE_CATALOG,
+    getStageConfig,
+    getBossConfigForStage,
     canvas: null,
     ctx: null,
     resizeObserver: null,
@@ -1240,6 +2064,7 @@
     gameOver: false,
     tutorialMode: false,
     tutorialRushDemo: false,
+    tutorialHoldPosition: false,
     heroId: "goggles",
     customAvatarUrl: null,
     customAvatarImg: null,
@@ -1247,6 +2072,12 @@
     hp: 3,
     kills: 0,
     wave: 1,
+    stage: 1,
+    stageTotalCount: 0,
+    stageSpawnQueue: [],
+    stageClearTimer: 0,
+    waveBannerIsBoss: false,
+    boss: null,
     time: 0,
 
     // FX & Supply Timers
@@ -1264,9 +2095,9 @@
 
     // Supply Drop & Power-Up State (14% drop chance on answer-kill)
     SUPPLY_DROP_CHANCE: 0.14,
-    SHOTGUN_MAX_AMMO: 5,
+    SHOTGUN_DURATION: 10.0,
     FREEZE_DURATION: 5.0,
-    shotgunAmmo: 0,
+    shotgunTimer: 0,
     freezeTimer: 0,
     freezeWaveR: 0,
     supplyDrops: [],
@@ -1278,7 +2109,9 @@
     // Entities
     zombies: [],
     bullets: [],
+    tapTracers: [],
     particles: [],
+    flyingDebris: [],
     floatingTexts: [],
     expGems: [],
     spawnCooldown: 0.6,
@@ -1286,6 +2119,13 @@
     // Callbacks provided by script.js
     callbacks: {
       onHudUpdate: null,
+      onStageChange: null,
+      onArmorBreak: null,
+      onBossHit: null,
+      onBossKnockdown: null,
+      onTapFrenzyEnd: null,
+      onTapFire: null,
+      onBossDefeat: null,
       onDamage: null,
       onKill: null,
       onSupplyPickup: null,
@@ -1372,9 +2212,16 @@
       this.gameOver = false;
       this.tutorialMode = Boolean(options.tutorialMode);
       this.tutorialRushDemo = false;
+      this.tutorialHoldPosition = false;
       this.hp = this.maxHp;
       this.kills = 0;
+      this.stage = 1;
       this.wave = 1;
+      this.stageTotalCount = 0;
+      this.stageSpawnQueue = [];
+      this.stageClearTimer = 0;
+      this.waveBannerIsBoss = false;
+      this.boss = null;
       this.time = 0;
       this.shakeTime = 0;
       this.rushTimer = 0;
@@ -1384,7 +2231,7 @@
       this.heroHitFlash = 0;
       this.healGlow = 0;
       this.invulnTimer = 0;
-      this.shotgunAmmo = 0;
+      this.shotgunTimer = 0;
       this.freezeTimer = 0;
       this.freezeWaveR = 0;
       this.supplyDrops = [];
@@ -1392,11 +2239,13 @@
       this.airstrikeBombs = [];
       this.explosions = [];
       this.snowflakes = [];
-      this.waveBannerTimer = this.tutorialMode || this.waitingCountdown ? 0 : 1.6;
-      this.waveBannerText = "第 1 波 · 守住防线!";
+      this.waveBannerTimer = 0;
+      this.waveBannerText = "";
       this.zombies = [];
       this.bullets = [];
+      this.tapTracers = [];
       this.particles = [];
+      this.flyingDebris = [];
       this.floatingTexts = [];
       this.expGems = [];
       this.shockwaves = [];
@@ -1410,14 +2259,17 @@
           x: m.W + 26,
           y: m.heroY,
           type: "normal",
+          isElite: false,
+          hp: 1,
+          maxHp: 1,
+          armorBroken: false,
+          hurtFlash: 0,
           baseSpeed: 20,
           phase: 0,
           isTargeted: true
         });
       } else if (!this.waitingCountdown) {
-        // Start with a clean road; first zombie enters strictly from off-screen right edge
-        this.spawnZombie();
-        this.spawnCooldown = 1.8;
+        this.setupStage(1, { showBanner: true, spawnImmediately: true });
       }
 
       this.emitHud();
@@ -1427,43 +2279,172 @@
       }
     },
 
+    setupStage(stageNumber, options = {}) {
+      const { showBanner = true, spawnImmediately = true } = options;
+      const m = this.getLayoutMetrics();
+      const cfg = getStageConfig(stageNumber);
+
+      this.stage = cfg.stage;
+      this.wave = cfg.stage;
+      this.stageClearTimer = 0;
+      this.stageSpawnQueue = [];
+      this.boss = null;
+      this.waveBannerIsBoss = Boolean(cfg.isBoss);
+
+      if (cfg.isBoss) {
+        const b = cfg.boss;
+        this.stageTotalCount = 1;
+        this.boss = {
+          id: `boss_${cfg.stage}_${Date.now()}`,
+          tier: b.tier,
+          variant: b.variant,
+          name: b.name,
+          hp: b.maxHp,
+          maxHp: b.maxHp,
+          displayHp: b.maxHp,
+          staggerHits: 0,
+          staggerThreshold: b.staggerThreshold || 5,
+          knockdownTimer: 0,
+          tapFrenzyDuration: b.tapFrenzyDuration || 5.0,
+          tapHitsThisWindow: 0,
+          retreatTaunt: b.retreatTaunt || "可恶！下次我还会回来的！",
+          hasHelmet: b.hasHelmet,
+          hasVisor: b.hasVisor,
+          hasSpikes: b.hasSpikes,
+          helmetBroken: false,
+          skinColor: b.skinColor,
+          helmetColor: b.helmetColor,
+          x: m.W + 130,
+          targetX: m.W - 76 * m.entityScale,
+          y: m.roadTop + m.roadHeight * 0.5,
+          enterDone: false,
+          hurtTimer: 0,
+          summonInterval: b.summonInterval,
+          summonTimer: Math.min(9.0, b.summonInterval),
+          summonAnimTimer: 0,
+          summonDidRelease: false,
+          summonCount: 0,
+          eliteEveryN: b.eliteEveryN,
+          defeated: false,
+          defeatTimer: 0
+        };
+        if (showBanner) {
+          this.waveBannerText = `第 ${cfg.stage} 关 · ⚠️ BOSS ${b.name}来袭!`;
+          this.waveBannerTimer = 2.3;
+        }
+        this.shakeTime = Math.max(this.shakeTime, 0.32);
+      } else {
+        this.stageSpawnQueue = buildStageSpawnQueue(cfg);
+        this.stageTotalCount = this.stageSpawnQueue.length;
+        if (showBanner) {
+          this.waveBannerText =
+            cfg.eliteCount > 0
+              ? `第 ${cfg.stage} 关 · 含 ${cfg.eliteCount} 只精英!`
+              : `第 ${cfg.stage} 关 · 消灭 ${cfg.totalCount} 只僵尸!`;
+          this.waveBannerTimer = 1.8;
+        }
+        if (spawnImmediately) {
+          this.spawnNextStageEnemy();
+        }
+        this.spawnCooldown = 1.65;
+      }
+
+      if (typeof this.callbacks.onStageChange === "function") {
+        this.callbacks.onStageChange({
+          stage: this.stage,
+          isBoss: Boolean(cfg.isBoss),
+          bossName: cfg.boss ? cfg.boss.name : null
+        });
+      }
+      this.emitHud();
+    },
+
+    // QA/Dev helper to test any stage (e.g. SurvivorEngine.jumpToStage(3), (10), (20))
+    jumpToStage(stageNumber) {
+      if (!this.running || this.gameOver) return;
+      this.tutorialMode = false;
+      this.waitingCountdown = false;
+      this.zombies = [];
+      this.bullets = [];
+      this.airstrikeBombs = [];
+      this.flyingDebris = [];
+      this.setupStage(stageNumber, { showBanner: true, spawnImmediately: true });
+    },
+
     beginLiveWave() {
       this.waitingCountdown = false;
       this.tutorialMode = false;
       this.tutorialRushDemo = false;
+      this.tutorialHoldPosition = false;
       this.rushTimer = 0;
-      this.waveBannerText = "第 1 波 · 守住防线!";
-      this.waveBannerTimer = 1.6;
-      if (this.zombies.length === 0) {
-        this.spawnZombie();
-      }
-      this.spawnCooldown = 1.8;
+      this.zombies = [];
+      this.bullets = [];
+      this.setupStage(1, { showBanner: true, spawnImmediately: true });
     },
 
     holdForCountdown() {
       this.waitingCountdown = true;
       this.tutorialMode = false;
       this.tutorialRushDemo = false;
+      this.tutorialHoldPosition = false;
       this.rushTimer = 0;
     },
 
     setTutorialRushDemo(active) {
       this.tutorialRushDemo = Boolean(active);
+      this.tutorialHoldPosition = false;
       this.rushTimer = active ? 99 : 0;
       if (active) {
         this.shakeTime = 0.22;
       }
     },
 
+    resetTutorialZombie() {
+      this.tutorialRushDemo = false;
+      this.tutorialHoldPosition = false;
+      this.rushTimer = 0;
+    },
+
+    triggerTutorialRushSurge() {
+      if (!this.running || this.paused || this.gameOver || !this.tutorialMode) return;
+      const m = this.getLayoutMetrics();
+      if (this.zombies.length === 0) {
+        this.zombies.push({
+          id: 1001,
+          x: m.W * 0.72,
+          y: m.heroY,
+          type: "normal",
+          baseSpeed: 20,
+          phase: 0,
+          isTargeted: true
+        });
+      }
+      const z = this.zombies[0];
+      // If zombie is already near defense line from a previous test, pull back so the new surge is clearly visible
+      if (z.x < m.defenseX + 120 * m.entityScale) {
+        z.x = m.W * 0.72;
+      }
+      this.tutorialRushDemo = false;
+      this.tutorialHoldPosition = true;
+      this.rushTimer = 1.15;
+      this.shakeTime = 0.24;
+      this.floatingTexts.push({
+        x: z.x,
+        y: z.y - 46 * m.entityScale,
+        text: "暴走加速!",
+        color: "#ef4444",
+        life: 1.05
+      });
+    },
+
     exitTutorialMode() {
       this.tutorialMode = false;
       this.tutorialRushDemo = false;
+      this.tutorialHoldPosition = false;
       this.rushTimer = 0;
-      this.waveBannerText = "第 1 波 · 正式开始!";
-      this.waveBannerTimer = 1.8;
-      // Spawn upcoming zombie strictly from off-screen right edge
-      this.spawnZombie();
-      this.spawnCooldown = 1.8;
+      this.zombies = [];
+      this.bullets = [];
+      this.setupStage(1, { showBanner: true, spawnImmediately: true });
     },
 
     // Return viewport-relative coordinates (inside canvas) for spotlighting canvas elements
@@ -1515,35 +2496,68 @@
       this.lastTs = performance.now();
     },
 
-    spawnZombie(customX = null) {
+    spawnZombie(customX = null, options = {}) {
       const m = this.getLayoutMetrics();
+      const { kind = "normal", eliteType = "football", customY = null, fromBossMouth = false } = options;
+
       const lanes = 4;
       const laneIdx = Math.floor(Math.random() * lanes);
       const minY = m.roadTop + 32 * m.entityScale;
       const maxY = Math.max(minY + 10, m.roadBottom - 30 * m.entityScale);
       const t = lanes > 1 ? laneIdx / (lanes - 1) : 0.5;
-      const y = Math.max(minY, Math.min(maxY, minY + (maxY - minY) * t + (Math.random() * 8 - 4)));
+      const laneY = Math.max(minY, Math.min(maxY, minY + (maxY - minY) * t + (Math.random() * 8 - 4)));
 
-      // Unlock harder zombie looks as waves climb
-      const pool = ["normal", "normal", "cone"];
-      if (this.wave >= 2) pool.push("helmet");
-      if (this.wave >= 3) pool.push("brute");
-      const type = pool[Math.floor(Math.random() * pool.length)];
+      const isElite = kind === "elite";
+      const eliteSpec = isElite ? ELITE_CATALOG[eliteType] || ELITE_CATALOG.football : null;
+      let type = "normal";
+      if (isElite) {
+        type = eliteSpec.id;
+      } else {
+        const pool = ["normal", "normal", "cone"];
+        if (this.stage >= 4) pool.push("brute");
+        type = pool[Math.floor(Math.random() * pool.length)];
+      }
 
-      // Width-normalized speed: ~24s crossing time on Wave 1 across PC & Mobile, scaling up gently per wave
+      // Width-normalized speed scaling gently across stages
       const travelDist = Math.max(240, m.W - m.defenseX);
-      const baseCrossSeconds = Math.max(12.5, 25 - (this.wave - 1) * 1.4);
-      const speedPx = (travelDist / baseCrossSeconds) * (0.88 + Math.random() * 0.24);
+      const baseCrossSeconds = Math.max(12.5, 25.5 - (this.stage - 1) * 0.72);
+      const baseSpeed =
+        (travelDist / baseCrossSeconds) *
+        (0.9 + Math.random() * 0.2) *
+        (eliteSpec ? eliteSpec.speedMult : 1.0);
 
-      this.zombies.push({
+      const maxHp = eliteSpec ? eliteSpec.maxHp : 1;
+
+      const zombie = {
         id: Math.random() + performance.now(),
         x: customX !== null ? customX : m.W + 26 + Math.random() * 24,
-        y,
+        y: customY !== null ? customY : laneY,
+        targetY: laneY,
+        fromBossMouth: Boolean(fromBossMouth),
         type,
-        baseSpeed: speedPx,
+        isElite,
+        hp: maxHp,
+        maxHp,
+        armorBroken: false,
+        hurtFlash: 0,
+        baseSpeed,
         phase: Math.random() * Math.PI * 2,
         isTargeted: false
+      };
+
+      this.zombies.push(zombie);
+      return zombie;
+    },
+
+    spawnNextStageEnemy(customX = null) {
+      if (this.stageSpawnQueue.length === 0) return null;
+      const next = this.stageSpawnQueue.shift();
+      const z = this.spawnZombie(customX, {
+        kind: next.kind,
+        eliteType: next.eliteType || "football"
       });
+      this.emitHud();
+      return z;
     },
 
     // Subtle charge feedback on each correctly typed letter
@@ -1552,21 +2566,22 @@
       this.chargeGlow = 0.22;
     },
 
-    // Completed a full question -> Revolver (1 target) or Shotgun (up to 3 targets, 5 shells)
+    // Completed a full question -> Revolver (1 target) or Shotgun (up to 3 targets for 10s)
     onAnswerCorrect(streak = 1) {
       if (!this.running || this.paused || this.gameOver) return { isShotgun: false };
       const m = this.getLayoutMetrics();
 
-      if (this.zombies.length === 0) {
-        this.spawnZombie(m.W + 18);
+      // If road is currently empty during a live normal stage, pull the next queued enemy in right away
+      if (!this.tutorialMode && this.zombies.length === 0 && !this.boss && this.stageSpawnQueue.length > 0) {
+        this.spawnNextStageEnemy(m.W + 14);
       }
 
       this.zombies.sort((a, b) => a.x - b.x);
       const isCrit = streak >= 5;
-      const useShotgun = this.shotgunAmmo > 0 && !this.tutorialMode;
+      const useShotgun = this.shotgunTimer > 0 && !this.tutorialMode;
+      const hasLiveBoss = Boolean(this.boss && !this.boss.defeated);
 
       if (useShotgun) {
-        this.shotgunAmmo = Math.max(0, this.shotgunAmmo - 1);
         this.heroRecoil = 11.5;
         this.muzzleFlash = 0.16;
         this.chargeGlow = 0;
@@ -1580,44 +2595,385 @@
             tx: target.x,
             ty: target.y - 4,
             targetId: target.id,
+            targetBoss: false,
             speed: Math.max(960, m.W * 1.5),
             isCrit,
             isShotgun: true,
             streak
           });
         });
-        this.emitHud();
+
+        // If fewer than 3 minions exist during a Boss fight, also blast the Boss (at most 1 hit per answer)
+        if (hasLiveBoss && targets.length < 3) {
+          this.bullets.push({
+            x: m.heroX + 38 * m.entityScale,
+            y: m.heroY + 2 * m.entityScale,
+            tx: this.boss.x - 24 * m.entityScale,
+            ty: this.boss.y,
+            targetId: null,
+            targetBoss: true,
+            speed: Math.max(960, m.W * 1.5),
+            isCrit,
+            isShotgun: true,
+            streak
+          });
+        }
         return { isShotgun: true };
       }
 
-      const target = this.zombies[0];
       this.heroRecoil = 7.5;
       this.muzzleFlash = 0.12;
       this.chargeGlow = 0;
 
-      this.bullets.push({
-        x: m.heroX + 32 * m.entityScale,
-        y: m.heroY + 2 * m.entityScale,
-        tx: target.x,
-        ty: target.y - 4,
-        targetId: target.id,
-        speed: Math.max(920, m.W * 1.45),
-        isCrit,
-        isShotgun: false,
-        streak
-      });
+      if (this.zombies.length > 0) {
+        const target = this.zombies[0];
+        this.bullets.push({
+          x: m.heroX + 32 * m.entityScale,
+          y: m.heroY + 2 * m.entityScale,
+          tx: target.x,
+          ty: target.y - 4,
+          targetId: target.id,
+          targetBoss: false,
+          speed: Math.max(920, m.W * 1.45),
+          isCrit,
+          isShotgun: false,
+          streak
+        });
+      } else if (hasLiveBoss) {
+        this.bullets.push({
+          x: m.heroX + 32 * m.entityScale,
+          y: m.heroY + 2 * m.entityScale,
+          tx: this.boss.x - 24 * m.entityScale,
+          ty: this.boss.y,
+          targetId: null,
+          targetBoss: true,
+          speed: Math.max(920, m.W * 1.45),
+          isCrit,
+          isShotgun: false,
+          streak
+        });
+      }
+
       return { isShotgun: false };
     },
 
-    // Wrong keystroke or wrong Mode 4 card -> Rush penalty!
+    // Wrong keystroke, wrong Mode 4 card, or Skip -> Rush penalty!
     onWrongInput() {
       if (!this.running || this.paused || this.gameOver) return;
       if (this.freezeTimer > 0) return; // Frozen zombies stay immobilized
       this.rushTimer = 0.95;
       this.shakeTime = 0.2;
-      if (this.zombies.length === 0) {
-        this.spawnZombie();
+      if (!this.tutorialMode && this.zombies.length === 0 && !this.boss && this.stageSpawnQueue.length > 0) {
+        this.spawnNextStageEnemy();
       }
+    },
+
+    applyDamageToZombie(target, damage, options = {}) {
+      const { isCrit = false, streak = 1, customLabel = null, allowSupplyDrop = true, skipKillSfx = false } = options;
+      const m = this.getLayoutMetrics();
+
+      target.hp = Math.max(0, (target.hp || 1) - damage);
+      if (target.hp > 0) {
+        // Football Elite first hit: knock helmet off cleanly + spark burst + knockback
+        const brokeHelmet = target.isElite && !target.armorBroken;
+        if (brokeHelmet) {
+          target.armorBroken = true;
+          this.flyingDebris.push({
+            kind: "football_helmet",
+            x: target.x,
+            y: target.y - 24 * m.entityScale,
+            vx: 55 + Math.random() * 40,
+            vy: -165 - Math.random() * 35,
+            rot: 0,
+            vrot: 8.5,
+            life: 0.72,
+            maxLife: 0.72,
+            scale: m.entityScale
+          });
+        }
+
+        target.hurtFlash = 0.24;
+        target.x = Math.min(m.W - 18, target.x + 26 * m.entityScale);
+        this.shakeTime = Math.max(this.shakeTime, 0.14);
+
+        for (let i = 0; i < 9; i++) {
+          const ang = (Math.PI * 2 * i) / 9 + Math.random() * 0.3;
+          const spd = 70 + Math.random() * 110;
+          this.particles.push({
+            x: target.x,
+            y: target.y - 16 * m.entityScale,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            r: 3 + Math.random() * 3.5,
+            color: i % 2 === 0 ? "#facc15" : "#e2e8f0",
+            life: 0.38
+          });
+        }
+
+        this.floatingTexts.push({
+          x: target.x,
+          y: target.y - 34 * m.entityScale,
+          text: brokeHelmet ? "头盔破了!" : `-${damage}`,
+          color: "#facc15",
+          life: 0.82
+        });
+
+        if (typeof this.callbacks.onArmorBreak === "function") {
+          this.callbacks.onArmorBreak();
+        }
+        return false;
+      }
+
+      const idx = this.zombies.indexOf(target);
+      if (idx !== -1) this.zombies.splice(idx, 1);
+      this.createKillEffects(target.x, target.y, isCrit, streak, {
+        customLabel,
+        allowSupplyDrop,
+        skipKillSfx
+      });
+      return true;
+    },
+
+    isTapFrenzyActive() {
+      return Boolean(
+        this.running &&
+          !this.paused &&
+          !this.gameOver &&
+          !this.waitingCountdown &&
+          !this.tutorialMode &&
+          this.boss &&
+          !this.boss.defeated &&
+          this.boss.knockdownTimer > 0
+      );
+    },
+
+    // Tap / Click shooting during the 5-second Boss Knockdown window
+    handleCanvasTap(canvasX, canvasY) {
+      if (!this.isTapFrenzyActive()) return { hit: "inactive" };
+      const m = this.getLayoutMetrics();
+      const s = m.entityScale;
+      const gunX = m.heroX + 34 * s;
+      const gunY = m.heroY + 2 * s;
+
+      // 1. Check zombies first (front-most / closest to tap point within generous hit radius)
+      let hitZombie = null;
+      let bestDist = 36 * s;
+      for (const z of this.zombies) {
+        const d = Math.hypot(canvasX - z.x, canvasY - (z.y - 4 * s));
+        if (d < bestDist) {
+          bestDist = d;
+          hitZombie = z;
+        }
+      }
+
+      if (hitZombie) {
+        this.heroRecoil = 5.5;
+        this.muzzleFlash = 0.08;
+        this.tapTracers.push({
+          x1: gunX,
+          y1: gunY,
+          x2: hitZombie.x,
+          y2: hitZombie.y - 4 * s,
+          color: "#fde047",
+          life: 0.1
+        });
+        this.applyDamageToZombie(hitZombie, 1, {
+          isCrit: false,
+          streak: 1,
+          allowSupplyDrop: true,
+          skipKillSfx: false
+        });
+        if (typeof this.callbacks.onTapFire === "function") {
+          this.callbacks.onTapFire({ target: "zombie" });
+        }
+        return { hit: "zombie" };
+      }
+
+      // 2. Check downed Boss generous hitbox
+      const boss = this.boss;
+      const bossCenterX = boss.x - 10 * s;
+      const bossCenterY = boss.y + 18 * s;
+      const hitBoss =
+        Math.hypot(canvasX - bossCenterX, canvasY - bossCenterY) <= 78 * s ||
+        (canvasX >= boss.x - 86 * s &&
+          canvasX <= m.W + 10 &&
+          canvasY >= boss.y - 60 * s &&
+          canvasY <= boss.y + 84 * s);
+
+      if (hitBoss) {
+        this.heroRecoil = 5.0;
+        this.muzzleFlash = 0.08;
+        this.tapTracers.push({
+          x1: gunX,
+          y1: gunY,
+          x2: canvasX,
+          y2: canvasY,
+          color: "#fb923c",
+          life: 0.1
+        });
+        this.applyDamageToBoss(1, {
+          isTapShot: true,
+          hitX: canvasX,
+          hitY: canvasY,
+          customLabel: "-1",
+          skipSfx: true
+        });
+        if (typeof this.callbacks.onTapFire === "function") {
+          this.callbacks.onTapFire({ target: "boss", hp: boss.hp, maxHp: boss.maxHp });
+        }
+        return { hit: "boss", hp: boss.hp };
+      }
+
+      // 3. Missed shot on empty road -> snappy visual tracer & tiny dust puff
+      this.heroRecoil = 4.0;
+      this.muzzleFlash = 0.06;
+      this.tapTracers.push({
+        x1: gunX,
+        y1: gunY,
+        x2: canvasX,
+        y2: canvasY,
+        color: "rgba(254, 240, 138, 0.75)",
+        life: 0.08
+      });
+      this.particles.push({
+        x: canvasX,
+        y: canvasY,
+        vx: (Math.random() - 0.5) * 40,
+        vy: -30 - Math.random() * 25,
+        r: 3,
+        color: "#cbd5e1",
+        life: 0.22
+      });
+      if (typeof this.callbacks.onTapFire === "function") {
+        this.callbacks.onTapFire({ target: "miss" });
+      }
+      return { hit: "miss" };
+    },
+
+    applyDamageToBoss(damage, options = {}) {
+      if (!this.boss || this.boss.defeated) return;
+      const {
+        customLabel = null,
+        skipSfx = false,
+        isTapShot = false,
+        staggerGain = 1,
+        hitX = null,
+        hitY = null
+      } = options;
+      const m = this.getLayoutMetrics();
+      const boss = this.boss;
+
+      boss.hp = Math.max(0, boss.hp - damage);
+      boss.hurtTimer = isTapShot ? 0.16 : 0.48;
+      this.shakeTime = Math.max(this.shakeTime, isTapShot ? 0.065 : damage >= 2 ? 0.3 : 0.2);
+
+      // Track 5-hit knockdown progress on regular answer / airstrike hits while standing
+      let triggeredKnockdown = false;
+      if (!isTapShot && boss.knockdownTimer <= 0 && boss.hp > 0) {
+        boss.staggerHits = Math.min(boss.staggerThreshold, boss.staggerHits + staggerGain);
+        if (boss.staggerHits >= boss.staggerThreshold) {
+          triggeredKnockdown = true;
+          boss.knockdownTimer = boss.tapFrenzyDuration;
+          boss.tapHitsThisWindow = 0;
+          boss.summonAnimTimer = 0;
+          this.shakeTime = Math.max(this.shakeTime, 0.36);
+          this.waveBannerIsBoss = true;
+          this.waveBannerText = "⚡ BOSS 倒下！限时 5 秒狂点射击！";
+          this.waveBannerTimer = 1.65;
+          if (typeof this.callbacks.onBossKnockdown === "function") {
+            this.callbacks.onBossKnockdown({
+              duration: boss.tapFrenzyDuration,
+              stage: this.stage,
+              bossName: boss.name
+            });
+          }
+        }
+      } else if (isTapShot) {
+        boss.tapHitsThisWindow++;
+      }
+
+      // Crack Tier 2+ Boss helmet at half HP for visual escalation
+      if (boss.hasHelmet && !boss.helmetBroken && boss.hp > 0 && boss.hp <= Math.ceil(boss.maxHp / 2)) {
+        boss.helmetBroken = true;
+        this.floatingTexts.push({
+          x: boss.x - 16 * m.entityScale,
+          y: boss.y - 54 * m.entityScale,
+          text: "头盔受损!",
+          color: "#facc15",
+          life: 1.0
+        });
+      }
+
+      const fxX = hitX !== null ? hitX : boss.x - 24 * m.entityScale;
+      const fxY = hitY !== null ? hitY : boss.y + (Math.random() - 0.5) * 26;
+      const sparkCount = isTapShot ? 4 : 12;
+      for (let i = 0; i < sparkCount; i++) {
+        const ang = (Math.PI * 2 * i) / sparkCount + Math.random() * 0.4;
+        const spd = isTapShot ? 55 + Math.random() * 95 : 80 + Math.random() * 145;
+        this.particles.push({
+          x: fxX,
+          y: fxY,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          r: isTapShot ? 2.5 + Math.random() * 2.5 : 3.5 + Math.random() * 4.5,
+          color: i % 2 === 0 ? "#facc15" : "#ef4444",
+          life: isTapShot ? 0.26 : 0.44
+        });
+      }
+
+      this.floatingTexts.push({
+        x: fxX + (isTapShot ? (Math.random() - 0.5) * 22 : 0),
+        y: fxY - (isTapShot ? 10 : 34 * m.entityScale),
+        text: triggeredKnockdown ? "倒下了! 狂点!" : customLabel || `-${damage}`,
+        color: triggeredKnockdown ? "#fde047" : damage >= 2 ? "#fb923c" : "#facc15",
+        life: isTapShot ? 0.5 : 0.88
+      });
+
+      if (!skipSfx && typeof this.callbacks.onBossHit === "function") {
+        this.callbacks.onBossHit({ hp: boss.hp, maxHp: boss.maxHp });
+      }
+
+      if (boss.hp <= 0) {
+        boss.defeated = true;
+        boss.knockdownTimer = 0;
+        boss.summonAnimTimer = 0;
+        boss.defeatTimer = 2.6;
+        this.kills++;
+        this.shakeTime = 0.42;
+
+        // Every surviving zombie collapses immediately on Boss defeat
+        for (const z of this.zombies) {
+          this.explosions.push({ x: z.x, y: z.y, r: 12, life: 0.46 });
+          this.floatingTexts.push({
+            x: z.x,
+            y: z.y - 18,
+            text: "KO!",
+            color: "#fde047",
+            life: 0.65
+          });
+        }
+        this.zombies = [];
+        this.bullets = [];
+
+        for (let k = 0; k < 3; k++) {
+          this.explosions.push({
+            x: boss.x - 18 * m.entityScale + (Math.random() - 0.5) * 55,
+            y: boss.y + (Math.random() - 0.5) * 55,
+            r: 18 + k * 8,
+            life: 0.52
+          });
+        }
+
+        this.waveBannerIsBoss = false;
+        this.waveBannerText = `🎉 第 ${this.stage} 关 BOSS 击破!`;
+        this.waveBannerTimer = 2.2;
+
+        if (typeof this.callbacks.onBossDefeat === "function") {
+          this.callbacks.onBossDefeat({ stage: this.stage, tier: boss.tier, kills: this.kills });
+        }
+      }
+
+      this.emitHud();
     },
 
     maybeSpawnSupplyDrop(x, y) {
@@ -1682,11 +3038,11 @@
           });
         }
       } else if (kind === "shotgun") {
-        this.shotgunAmmo = this.SHOTGUN_MAX_AMMO;
+        this.shotgunTimer = this.SHOTGUN_DURATION;
         this.floatingTexts.push({
-          x: m.heroX + 14,
+          x: m.heroX + 26,
           y: m.heroY - 38,
-          text: "散弹枪 x5!",
+          text: "散弹枪 10 秒!",
           color: "#facc15",
           life: 1.15
         });
@@ -1732,12 +3088,6 @@
     createKillEffects(x, y, isCrit, streak, options = {}) {
       const { customLabel = null, allowSupplyDrop = true, skipKillSfx = false } = options;
       this.kills++;
-      const newWave = Math.floor(this.kills / 10) + 1;
-      if (newWave > this.wave) {
-        this.wave = newWave;
-        this.waveBannerText = `第 ${this.wave} 波 · 尸潮增强!`;
-        this.waveBannerTimer = 1.8;
-      }
 
       this.shakeTime = Math.max(this.shakeTime, isCrit ? 0.18 : 0.12);
 
@@ -1778,20 +3128,38 @@
 
       this.emitHud();
       if (typeof this.callbacks.onKill === "function") {
-        this.callbacks.onKill({ kills: this.kills, wave: this.wave, isCrit, skipKillSfx });
+        this.callbacks.onKill({ kills: this.kills, wave: this.stage, stage: this.stage, isCrit, skipKillSfx });
       }
     },
 
     emitHud() {
       if (typeof this.callbacks.onHudUpdate === "function") {
+        const isBossStage = Boolean(this.boss);
+        const remaining = isBossStage
+          ? this.boss && !this.boss.defeated
+            ? 1
+            : 0
+          : this.stageSpawnQueue.length + this.zombies.length;
+
         this.callbacks.onHudUpdate({
           hp: this.hp,
           maxHp: this.maxHp,
           kills: this.kills,
-          wave: this.wave,
-          shotgunAmmo: this.shotgunAmmo,
-          shotgunMaxAmmo: this.SHOTGUN_MAX_AMMO,
-          freezeTimer: this.freezeTimer
+          wave: this.stage,
+          stage: this.stage,
+          isBossStage,
+          bossName: this.boss ? this.boss.name : null,
+          bossHp: this.boss ? this.boss.hp : 0,
+          bossMaxHp: this.boss ? this.boss.maxHp : 0,
+          tapFrenzyActive: this.isTapFrenzyActive(),
+          tapFrenzyTimer: this.boss ? this.boss.knockdownTimer : 0,
+          bossTapHits: this.boss ? this.boss.tapHitsThisWindow : 0,
+          stageRemaining: remaining,
+          stageTotal: this.stageTotalCount,
+          shotgunTimer: this.shotgunTimer,
+          shotgunDuration: this.SHOTGUN_DURATION,
+          freezeTimer: this.freezeTimer,
+          freezeDuration: this.FREEZE_DURATION
         });
       }
     },
@@ -1813,8 +3181,16 @@
       if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
       if (this.waveBannerTimer > 0) this.waveBannerTimer = Math.max(0, this.waveBannerTimer - dt);
 
-      if (this.freezeTimer > 0) {
+      let buffHudDirty = false;
+      if (this.shotgunTimer > 0 && !this.waitingCountdown) {
+        this.shotgunTimer = Math.max(0, this.shotgunTimer - dt);
+        buffHudDirty = true;
+      }
+      if (this.freezeTimer > 0 && !this.waitingCountdown) {
         this.freezeTimer = Math.max(0, this.freezeTimer - dt);
+        buffHudDirty = true;
+      }
+      if (buffHudDirty) {
         this.emitHud();
       }
       if (this.freezeWaveR > 0) {
@@ -1838,9 +3214,16 @@
             const minSafeX = m.defenseX + 90;
             z.x -= 95 * dt;
             if (z.x < minSafeX) z.x = anchorX;
+          } else if (this.rushTimer > 0) {
+            // Interactive tutorial Step 3: real player-triggered rush surge toward defense line (safely stops before breach)
+            const minSafeX = m.defenseX + 46 * m.entityScale;
+            const surgeSpeed = Math.max(150, (m.W - m.defenseX) * 0.3);
+            z.x = Math.max(minSafeX, z.x - surgeSpeed * dt);
+          } else if (this.tutorialHoldPosition) {
+            // Hold the post-surge position so player clearly sees how much closer the zombie got
           } else {
             // Walk smoothly in from right edge to showcase anchor point
-            const targetX = m.W * 0.66;
+            const targetX = m.W * 0.68;
             if (z.x > targetX) {
               z.x = Math.max(targetX, z.x - 165 * dt);
             } else {
@@ -1849,13 +3232,124 @@
           }
         }
       } else {
-        // Spawn zombies steadily (capped cleanly so battlefield stays readable)
-        const maxOnScreen = Math.min(9, 4 + this.wave);
-        const spawnInterval = Math.max(1.45, 3.0 - (this.wave - 1) * 0.22);
-        this.spawnCooldown -= dt;
-        if (this.spawnCooldown <= 0 && this.zombies.length < maxOnScreen) {
-          this.spawnZombie();
-          this.spawnCooldown = spawnInterval;
+        const isFrozen = this.freezeTimer > 0;
+
+        // Boss Stage Lifecycle (entrance, mouth-open zombie summon every 12s, defeat transition)
+        if (this.boss) {
+          const boss = this.boss;
+          boss.targetX = m.W - 76 * m.entityScale;
+          boss.y = m.roadTop + m.roadHeight * 0.5;
+          boss.displayHp += (boss.hp - boss.displayHp) * Math.min(1, dt * 6.5);
+          if (boss.hurtTimer > 0) boss.hurtTimer = Math.max(0, boss.hurtTimer - dt);
+
+          if (boss.defeated) {
+            boss.defeatTimer -= dt;
+            // Hold briefly while shouting parting taunt, then retreat off-screen right
+            if (boss.defeatTimer < 1.35) {
+              boss.x += 135 * dt;
+            }
+            if (boss.defeatTimer <= 0) {
+              this.setupStage(this.stage + 1, { showBanner: true, spawnImmediately: true });
+            }
+          } else {
+            if (!boss.enterDone) {
+              boss.x = Math.max(boss.targetX, boss.x - 240 * dt);
+              if (boss.x <= boss.targetX + 1) {
+                boss.x = boss.targetX;
+                boss.enterDone = true;
+              }
+            } else {
+              boss.x += (boss.targetX - boss.x) * Math.min(1, dt * 6);
+            }
+
+            if (boss.knockdownTimer > 0) {
+              // Downed 5-second Tap Frenzy phase: Boss stays stunned (does not summon); zombies keep advancing!
+              boss.knockdownTimer = Math.max(0, boss.knockdownTimer - dt);
+              this.emitHud();
+              if (boss.knockdownTimer <= 0 && !boss.defeated) {
+                // Time up without clearing Boss HP -> Boss recovers, keep reduced HP, reset 5-hit stagger!
+                boss.staggerHits = 0;
+                boss.summonTimer = Math.max(4.0, boss.summonTimer);
+                this.waveBannerIsBoss = true;
+                this.waveBannerText = `${boss.name} 站起来了！再打 5 下击倒它！`;
+                this.waveBannerTimer = 1.65;
+                if (typeof this.callbacks.onTapFrenzyEnd === "function") {
+                  this.callbacks.onTapFrenzyEnd({ hp: boss.hp, maxHp: boss.maxHp });
+                }
+                this.emitHud();
+              }
+            } else if (boss.enterDone && !isFrozen) {
+              // Standing phase: Boss summons a zombie every 12s (paused while frozen)
+              if (boss.summonAnimTimer > 0) {
+                boss.summonAnimTimer = Math.max(0, boss.summonAnimTimer - dt);
+                if (!boss.summonDidRelease && boss.summonAnimTimer <= 0.52) {
+                  boss.summonDidRelease = true;
+                  boss.summonCount++;
+                  const spawnElite =
+                    boss.eliteEveryN > 0 && boss.summonCount % boss.eliteEveryN === 0;
+                  const spawnX = boss.x - 42 * m.entityScale;
+                  const spawnY = boss.y + 18 * m.entityScale;
+                  this.spawnZombie(spawnX, {
+                    kind: spawnElite ? "elite" : "normal",
+                    eliteType: "football",
+                    customY: spawnY,
+                    fromBossMouth: true
+                  });
+                  for (let p = 0; p < 10; p++) {
+                    const ang = Math.PI + (Math.random() - 0.5) * 1.1;
+                    const spd = 65 + Math.random() * 95;
+                    this.particles.push({
+                      x: spawnX,
+                      y: spawnY,
+                      vx: Math.cos(ang) * spd,
+                      vy: Math.sin(ang) * spd,
+                      r: 3 + Math.random() * 3.5,
+                      color: spawnElite ? "#f97316" : "#84cc16",
+                      life: 0.42
+                    });
+                  }
+                  this.floatingTexts.push({
+                    x: spawnX - 10,
+                    y: spawnY - 26 * m.entityScale,
+                    text: spawnElite ? "召唤精英!" : "召唤僵尸!",
+                    color: spawnElite ? "#fb923c" : "#a3e635",
+                    life: 0.9
+                  });
+                  this.emitHud();
+                }
+              } else {
+                boss.summonTimer -= dt;
+                if (boss.summonTimer <= 0) {
+                  boss.summonTimer = boss.summonInterval;
+                  boss.summonAnimTimer = 1.15;
+                  boss.summonDidRelease = false;
+                }
+              }
+            }
+          }
+        } else {
+          // Normal Stage Spawn Queue & Stage Clear Transition
+          if (this.stageClearTimer > 0) {
+            this.stageClearTimer -= dt;
+            if (this.stageClearTimer <= 0) {
+              this.setupStage(this.stage + 1, { showBanner: true, spawnImmediately: true });
+            }
+          } else if (this.stageSpawnQueue.length > 0) {
+            const maxOnScreen = Math.min(8, 3 + Math.ceil(this.stage * 0.55));
+            const spawnInterval = Math.max(1.35, 2.75 - (this.stage - 1) * 0.14);
+            this.spawnCooldown -= dt;
+            if (this.spawnCooldown <= 0 && this.zombies.length < maxOnScreen) {
+              this.spawnNextStageEnemy();
+              this.spawnCooldown = spawnInterval;
+            }
+          } else if (this.zombies.length === 0) {
+            // Stage completely cleared! Give a brief breather before launching the next stage
+            this.stageClearTimer = 1.55;
+            this.waveBannerIsBoss = false;
+            this.waveBannerText = `🎉 第 ${this.stage} 关通关!`;
+            this.waveBannerTimer = 1.5;
+            this.emitHud();
+          }
         }
 
         // Mark nearest zombie for subtle lock-on ring
@@ -1869,12 +3363,15 @@
         }
 
         // Update zombies (frozen = completely immobilized!)
-        const isFrozen = this.freezeTimer > 0;
         const speedMult = isFrozen ? 0 : this.rushTimer > 0 ? 3.4 : 1.0;
         for (let i = this.zombies.length - 1; i >= 0; i--) {
           const z = this.zombies[i];
           z.isTargeted = z.id === nearestId;
+          if (z.hurtFlash > 0) z.hurtFlash = Math.max(0, z.hurtFlash - dt);
           z.x -= z.baseSpeed * speedMult * dt;
+          if (typeof z.targetY === "number" && Math.abs(z.y - z.targetY) > 0.5) {
+            z.y += (z.targetY - z.y) * Math.min(1, dt * 4.5);
+          }
 
           // Defense Line Breach Check
           if (z.x <= m.defenseX + 16) {
@@ -1912,11 +3409,14 @@
                 if (typeof this.callbacks.onGameOver === "function") {
                   this.callbacks.onGameOver({
                     kills: this.kills,
-                    wave: this.wave
+                    wave: this.stage,
+                    stage: this.stage
                   });
                 }
                 return;
               }
+            } else {
+              this.emitHud();
             }
           }
         }
@@ -1951,7 +3451,9 @@
         if (!this.bomberShadow.dropped && this.bomberShadow.x > m.W * 0.24) {
           this.bomberShadow.dropped = true;
           const onScreenZombies = this.zombies.filter((z) => z.x <= m.W + 30);
+          let droppedAny = false;
           if (onScreenZombies.length > 0) {
+            droppedAny = true;
             onScreenZombies.forEach((z, idx) => {
               this.airstrikeBombs.push({
                 x: z.x - 90,
@@ -1959,10 +3461,24 @@
                 tx: z.x,
                 ty: z.y,
                 targetId: z.id,
+                targetBoss: false,
                 speed: 540
               });
             });
-          } else {
+          }
+          if (this.boss && !this.boss.defeated) {
+            droppedAny = true;
+            this.airstrikeBombs.push({
+              x: this.boss.x - 110,
+              y: -40,
+              tx: this.boss.x - 18 * m.entityScale,
+              ty: this.boss.y,
+              targetId: null,
+              targetBoss: true,
+              speed: 540
+            });
+          }
+          if (!droppedAny) {
             // Scenic bombs if road happens to be empty at drop instant
             [0.45, 0.72].forEach((ratio, idx) => {
               this.airstrikeBombs.push({
@@ -1971,6 +3487,7 @@
                 tx: m.W * ratio,
                 ty: m.roadTop + m.roadHeight * (idx === 0 ? 0.4 : 0.65),
                 targetId: null,
+                targetBoss: false,
                 speed: 540
               });
             });
@@ -1987,6 +3504,9 @@
         if (target) {
           bomb.tx = target.x;
           bomb.ty = target.y;
+        } else if (bomb.targetBoss && this.boss && !this.boss.defeated) {
+          bomb.tx = this.boss.x - 18 * m.entityScale;
+          bomb.ty = this.boss.y;
         }
         const dx = bomb.tx - bomb.x;
         const dy = bomb.ty - bomb.y;
@@ -1997,10 +3517,12 @@
           if (typeof this.callbacks.onAirstrikeExplosion === "function") {
             this.callbacks.onAirstrikeExplosion();
           }
-          if (target) {
-            const idx = this.zombies.indexOf(target);
-            if (idx !== -1) this.zombies.splice(idx, 1);
-            this.createKillEffects(target.x, target.y, true, 1, {
+          if (bomb.targetBoss && this.boss && !this.boss.defeated) {
+            this.applyDamageToBoss(2, { customLabel: "-2 BOOM!", skipSfx: true, staggerGain: 2 });
+          } else if (target) {
+            this.applyDamageToZombie(target, 99, {
+              isCrit: true,
+              streak: 1,
               customLabel: "BOOM!",
               allowSupplyDrop: false,
               skipKillSfx: true
@@ -2031,8 +3553,20 @@
       // Update Bullets
       for (let i = this.bullets.length - 1; i >= 0; i--) {
         const b = this.bullets[i];
-        const target = this.zombies.find((z) => z.id === b.targetId);
-        if (target) {
+        let target = b.targetId ? this.zombies.find((z) => z.id === b.targetId) : null;
+        if (!b.targetBoss && !target) {
+          // Retarget nearest surviving enemy if original target died mid-flight
+          if (this.zombies.length > 0) {
+            target = this.zombies.reduce((best, z) => (z.x < best.x ? z : best), this.zombies[0]);
+            b.targetId = target.id;
+          } else if (this.boss && !this.boss.defeated) {
+            b.targetBoss = true;
+          }
+        }
+        if (b.targetBoss && this.boss && !this.boss.defeated) {
+          b.tx = this.boss.x - 24 * m.entityScale;
+          b.ty = this.boss.y;
+        } else if (target) {
           b.tx = target.x;
           b.ty = target.y - 4;
         }
@@ -2040,18 +3574,17 @@
         const dy = b.ty - b.y;
         const dist = Math.hypot(dx, dy);
 
-        if (dist < 26 || b.x > m.W + 30) {
-          if (target) {
-            const idx = this.zombies.indexOf(target);
-            if (idx !== -1) this.zombies.splice(idx, 1);
-            this.createKillEffects(target.x, target.y, b.isCrit || b.isShotgun, b.streak, {
+        if (dist < 28 || b.x > m.W + 30) {
+          if (b.targetBoss && this.boss && !this.boss.defeated) {
+            this.applyDamageToBoss(1, {
+              customLabel: b.isShotgun ? "-1 BLAST!" : b.isCrit ? "-1 CRIT!" : "-1"
+            });
+          } else if (target) {
+            this.applyDamageToZombie(target, 1, {
+              isCrit: b.isCrit || b.isShotgun,
+              streak: b.streak,
               customLabel: b.isShotgun ? "BLAST!" : null,
               allowSupplyDrop: true
-            });
-          } else {
-            this.createKillEffects(b.tx, b.ty, b.isCrit || b.isShotgun, b.streak, {
-              customLabel: b.isShotgun ? "BLAST!" : null,
-              allowSupplyDrop: false
             });
           }
           this.bullets.splice(i, 1);
@@ -2059,6 +3592,23 @@
           b.x += (dx / dist) * b.speed * dt;
           b.y += (dy / dist) * b.speed * dt;
         }
+      }
+
+      // Update Flying Debris (e.g., knocked-off Football Helmet)
+      for (let i = this.flyingDebris.length - 1; i >= 0; i--) {
+        const d = this.flyingDebris[i];
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+        d.vy += 460 * dt;
+        d.rot += d.vrot * dt;
+        d.life -= dt;
+        if (d.life <= 0) this.flyingDebris.splice(i, 1);
+      }
+
+      // Update Tap Frenzy bullet tracers
+      for (let i = this.tapTracers.length - 1; i >= 0; i--) {
+        this.tapTracers[i].life -= dt;
+        if (this.tapTracers[i].life <= 0) this.tapTracers.splice(i, 1);
       }
 
       // Update Particles
@@ -2238,15 +3788,24 @@
         ctx.restore();
       });
 
-      // Compute slight gun aim angle toward nearest zombie
+      // Compute slight gun aim angle toward nearest zombie (or Boss when road is clear)
       let aimAngle = 0;
       const nearest = this.zombies.find((z) => z.isTargeted);
       if (nearest) {
         const rawAng = Math.atan2(nearest.y - m.heroY, nearest.x - m.heroX);
         aimAngle = Math.max(-0.35, Math.min(0.35, rawAng));
+      } else if (this.boss && !this.boss.defeated) {
+        const rawAng = Math.atan2(this.boss.y - m.heroY, this.boss.x - m.heroX);
+        aimAngle = Math.max(-0.35, Math.min(0.35, rawAng));
       }
 
       const isFrozen = this.freezeTimer > 0;
+
+      // Render PvZ-style Giant Boss Head behind minions so spawned zombies emerge cleanly out of its mouth!
+      if (this.boss) {
+        const bossIsTargeted = this.zombies.length === 0 && !this.boss.defeated;
+        drawBossHead(ctx, this.boss, this.time, m.entityScale, isFrozen, bossIsTargeted);
+      }
 
       // Depth-sort hero & zombies by Y coordinate
       const drawQueue = [
@@ -2263,7 +3822,7 @@
               chargeGlow: this.chargeGlow,
               hitFlash: this.heroHitFlash,
               healGlow: this.healGlow,
-              hasShotgun: this.shotgunAmmo > 0,
+              hasShotgun: this.shotgunTimer > 0,
               aimAngle,
               customAvatarImg: this.customAvatarImg
             });
@@ -2277,6 +3836,21 @@
       ];
       drawQueue.sort((a, b) => a.y - b.y);
       drawQueue.forEach((item) => item.fn());
+
+      // Flying detached debris (e.g., knocked-off Football Helmet spinning away!)
+      this.flyingDebris.forEach((d) => {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, d.life / (d.maxLife * 0.45)));
+        ctx.translate(d.x, d.y);
+        ctx.rotate(d.rot);
+        if (d.kind === "football_helmet") {
+          drawFootballHelmet(ctx, 0, 0, d.scale, true);
+        }
+        ctx.restore();
+      });
+
+      // Small yellow circular countdown rings above Hero for active Shotgun / Freeze buffs
+      this.drawHeroBuffTimers(ctx, m);
 
       // Expanding Cyan Freeze Shockwave
       if (this.freezeWaveR > 0) {
@@ -2331,6 +3905,24 @@
 
       // Standalone Floating Supply Drops (zero white boxes!)
       this.supplyDrops.forEach((d) => drawFloatingSupply(ctx, d, this.time, m.entityScale));
+
+      // Tap Frenzy rapid-fire tracer beams
+      this.tapTracers.forEach((tr) => {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, tr.life / 0.1);
+        ctx.strokeStyle = tr.color;
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(tr.x1, tr.y1);
+        ctx.lineTo(tr.x2, tr.y2);
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(tr.x2, tr.y2, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
 
       // Bullets
       this.bullets.forEach((b) => {
@@ -2403,22 +3995,33 @@
         ctx.restore();
       });
 
-      // Wave Banner Announcement
+      // Imposing Top-Center Boss Health Bar (Stage 10, 20, 30...)
+      if (this.boss && !this.boss.defeated) {
+        drawBossHealthBar(ctx, this.boss, m, isFrozen);
+      }
+
+      // Comic parting taunt speech bubble while defeated Boss retreats!
+      if (this.boss && this.boss.defeated) {
+        drawBossTauntBubble(ctx, this.boss, m);
+      }
+
+      // Stage / Boss Banner Announcement
       if (this.waveBannerTimer > 0) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, this.waveBannerTimer * 1.4);
-        const bw = 210;
+        ctx.font = "900 14px sans-serif";
+        const measuredW = ctx.measureText(this.waveBannerText).width;
+        const bw = Math.min(m.W - 24, Math.max(220, Math.ceil(measuredW) + 42));
         const bh = 34;
         const bx = (m.W - bw) / 2;
-        const by = m.roadTop + 10;
-        ctx.fillStyle = "rgba(24, 24, 27, 0.85)";
-        ctx.strokeStyle = "#facc15";
-        ctx.lineWidth = 2.5;
+        const by = this.boss && !this.boss.defeated ? m.roadTop + 26 : m.roadTop + 10;
+        ctx.fillStyle = this.waveBannerIsBoss ? "rgba(127, 29, 29, 0.92)" : "rgba(24, 24, 27, 0.86)";
+        ctx.strokeStyle = this.waveBannerIsBoss ? "#f87171" : "#facc15";
+        ctx.lineWidth = 2.6;
         roundRectPath(ctx, bx, by, bw, bh, 17);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = "#fef08a";
-        ctx.font = "900 14px sans-serif";
+        ctx.fillStyle = this.waveBannerIsBoss ? "#fef2f2" : "#fef08a";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(this.waveBannerText, m.W / 2, by + bh / 2 + 1);
@@ -2443,6 +4046,111 @@
     },
 
     // Helper: Draw a static or animated portrait of any hero onto small UI canvases
+    drawHeroBuffTimers(ctx, m) {
+      const activeTimers = [];
+      if (this.shotgunTimer > 0) {
+        activeTimers.push({
+          kind: "shotgun",
+          remaining: this.shotgunTimer,
+          duration: this.SHOTGUN_DURATION
+        });
+      }
+      if (this.freezeTimer > 0) {
+        activeTimers.push({
+          kind: "freeze",
+          remaining: this.freezeTimer,
+          duration: this.FREEZE_DURATION
+        });
+      }
+      if (activeTimers.length === 0) return;
+
+      const scale = m.entityScale;
+      const r = 13.5 * scale;
+      const spacing = r * 2.6;
+      const baseY = Math.max(46, m.heroY - 52 * scale);
+      const centerX =
+        activeTimers.length === 1
+          ? m.heroX
+          : Math.max(r + 8 + spacing / 2, m.heroX + 4);
+
+      activeTimers.forEach((item, idx) => {
+        const offsetX = activeTimers.length === 1 ? 0 : (idx - (activeTimers.length - 1) / 2) * spacing;
+        const cx = centerX + offsetX;
+        const cy = baseY;
+        const ratio = Math.max(0, Math.min(1, item.remaining / item.duration));
+        const pulse = item.remaining <= 2.0 ? 1 + Math.sin(this.time * 14) * 0.06 : 1;
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(pulse, pulse);
+
+        // Dark badge backing with crisp cartoon outline
+        ctx.fillStyle = "rgba(15, 23, 42, 0.84)";
+        ctx.strokeStyle = "#111111";
+        ctx.lineWidth = 2.4 * scale;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 2.2 * scale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Background track ring
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.2)";
+        ctx.lineWidth = 3.2 * scale;
+        ctx.beginPath();
+        ctx.arc(0, 0, r - 0.5 * scale, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Yellow circular countdown progress ring
+        ctx.strokeStyle = "#facc15";
+        ctx.lineWidth = 3.5 * scale;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.arc(0, 0, r - 0.5 * scale, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
+        ctx.stroke();
+
+        // Remaining seconds label inside circle
+        ctx.fillStyle = "#fef9c3";
+        ctx.font = `900 ${Math.round(11.5 * scale)}px ui-monospace, SFMono-Regular, Menlo, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(Math.ceil(item.remaining)), 0, 0.5 * scale);
+
+        // Mini distinguishing badge pip at bottom-right (Shotgun vs Freeze)
+        const px = r * 0.78;
+        const py = r * 0.72;
+        const pr = 5.4 * scale;
+        ctx.fillStyle = item.kind === "shotgun" ? "#f97316" : "#22d3ee";
+        ctx.strokeStyle = "#111111";
+        ctx.lineWidth = 1.8 * scale;
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        if (item.kind === "shotgun") {
+          // Mini double-barrel dot mark
+          ctx.fillStyle = "#fffbeb";
+          ctx.fillRect(px - 2.6 * scale, py - 1.6 * scale, 5.2 * scale, 1.3 * scale);
+          ctx.fillRect(px - 2.6 * scale, py + 0.4 * scale, 5.2 * scale, 1.3 * scale);
+        } else {
+          // Mini crisp snowflake cross
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 1.35 * scale;
+          ctx.lineCap = "round";
+          const arm = 2.8 * scale;
+          for (let a = 0; a < 3; a++) {
+            const ang = (Math.PI / 3) * a;
+            ctx.beginPath();
+            ctx.moveTo(px - Math.cos(ang) * arm, py - Math.sin(ang) * arm);
+            ctx.lineTo(px + Math.cos(ang) * arm, py + Math.sin(ang) * arm);
+            ctx.stroke();
+          }
+        }
+
+        ctx.restore();
+      });
+    },
+
     drawHeroPortrait(canvasEl, heroId, animTime = 0, showWeapon = false) {
       if (!canvasEl) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
