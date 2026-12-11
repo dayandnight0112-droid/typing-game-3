@@ -3039,10 +3039,33 @@
         }
       } else if (kind === "shotgun") {
         this.shotgunTimer = this.SHOTGUN_DURATION;
+        this.shakeTime = Math.max(this.shakeTime, 0.16);
+        this.shockwaves.push({
+          x: m.heroX,
+          y: m.heroY,
+          r: 12,
+          maxR: 115,
+          life: 0.34,
+          fullCircle: true,
+          color: "#f97316"
+        });
+        for (let i = 0; i < 18; i++) {
+          const ang = (Math.PI * 2 * i) / 18 + Math.random() * 0.25;
+          const spd = 75 + Math.random() * 115;
+          this.particles.push({
+            x: m.heroX + (Math.random() - 0.5) * 18,
+            y: m.heroY + (Math.random() - 0.5) * 18,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 18,
+            r: 3.5 + Math.random() * 4,
+            color: i % 3 === 0 ? "#ef4444" : i % 3 === 1 ? "#f97316" : "#facc15",
+            life: 0.52
+          });
+        }
         this.floatingTexts.push({
           x: m.heroX + 26,
           y: m.heroY - 38,
-          text: "散弹枪 10 秒!",
+          text: "🔥 散弹枪 10 秒!",
           color: "#facc15",
           life: 1.15
         });
@@ -3873,14 +3896,18 @@
         });
       }
 
-      // Defense Breach Shockwaves
+      // Defense Breach & Fiery Power-Up Shockwaves
       this.shockwaves.forEach((sw) => {
         ctx.save();
-        ctx.globalAlpha = Math.max(0, sw.life / 0.32);
-        ctx.strokeStyle = "#f87171";
-        ctx.lineWidth = 4;
+        ctx.globalAlpha = Math.max(0, sw.life / 0.34);
+        ctx.strokeStyle = sw.color || "#f87171";
+        ctx.lineWidth = sw.fullCircle ? 4.5 : 4;
         ctx.beginPath();
-        ctx.arc(sw.x, sw.y, sw.r, -Math.PI / 2, Math.PI / 2);
+        if (sw.fullCircle) {
+          ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+        } else {
+          ctx.arc(sw.x, sw.y, sw.r, -Math.PI / 2, Math.PI / 2);
+        }
         ctx.stroke();
         ctx.restore();
       });
@@ -3995,6 +4022,17 @@
         ctx.restore();
       });
 
+      // Fiery Red Flame Border Aura during Shotgun power-up or 5s Boss Tap Frenzy
+      const frenzyActive = this.isTapFrenzyActive();
+      const shotgunActive = this.shotgunTimer > 0 && !this.tutorialMode;
+      if (frenzyActive || shotgunActive) {
+        const remaining = frenzyActive
+          ? Math.max(this.boss ? this.boss.knockdownTimer : 0, shotgunActive ? this.shotgunTimer : 0)
+          : this.shotgunTimer;
+        const intensity = Math.min(1, remaining / 0.45) * (frenzyActive ? 1.12 : 0.96);
+        this.drawFlameBorderEffect(ctx, m, intensity, frenzyActive);
+      }
+
       // Imposing Top-Center Boss Health Bar (Stage 10, 20, 30...)
       if (this.boss && !this.boss.defeated) {
         drawBossHealthBar(ctx, this.boss, m, isFrozen);
@@ -4043,6 +4081,153 @@
       this.render();
 
       this.rafId = requestAnimationFrame((nextTs) => this.loop(nextTs));
+    },
+
+    // Animated Red Flame Border Aura for Shotgun (10s) and Boss Free-Shoot Tap Frenzy (5s)
+    drawFlameBorderEffect(ctx, m, intensity = 1, isTapFrenzy = false) {
+      const { W, H } = m;
+      const t = this.time;
+      const pulse = 0.88 + Math.sin(t * (isTapFrenzy ? 13 : 9)) * 0.12;
+      const alpha = Math.max(0, Math.min(1, intensity)) * pulse;
+      const edgeDepth = Math.round(Math.min(44, Math.max(24, H * 0.11)));
+      const sideDepth = Math.round(Math.min(42, Math.max(22, W * 0.055)));
+
+      ctx.save();
+
+      // 1. Pulsing crimson-to-orange fiery vignette along all 4 borders
+      const topGrad = ctx.createLinearGradient(0, 0, 0, edgeDepth * 1.45);
+      topGrad.addColorStop(0, `rgba(220, 38, 38, ${0.56 * alpha})`);
+      topGrad.addColorStop(0.55, `rgba(249, 115, 22, ${0.22 * alpha})`);
+      topGrad.addColorStop(1, "rgba(249, 115, 22, 0)");
+      ctx.fillStyle = topGrad;
+      ctx.fillRect(0, 0, W, edgeDepth * 1.45);
+
+      const botGrad = ctx.createLinearGradient(0, H, 0, H - edgeDepth * 1.55);
+      botGrad.addColorStop(0, `rgba(220, 38, 38, ${0.62 * alpha})`);
+      botGrad.addColorStop(0.5, `rgba(249, 115, 22, ${0.26 * alpha})`);
+      botGrad.addColorStop(1, "rgba(249, 115, 22, 0)");
+      ctx.fillStyle = botGrad;
+      ctx.fillRect(0, H - edgeDepth * 1.55, W, edgeDepth * 1.55);
+
+      const leftGrad = ctx.createLinearGradient(0, 0, sideDepth * 1.45, 0);
+      leftGrad.addColorStop(0, `rgba(220, 38, 38, ${0.56 * alpha})`);
+      leftGrad.addColorStop(0.55, `rgba(249, 115, 22, ${0.2 * alpha})`);
+      leftGrad.addColorStop(1, "rgba(249, 115, 22, 0)");
+      ctx.fillStyle = leftGrad;
+      ctx.fillRect(0, 0, sideDepth * 1.45, H);
+
+      const rightGrad = ctx.createLinearGradient(W, 0, W - sideDepth * 1.45, 0);
+      rightGrad.addColorStop(0, `rgba(220, 38, 38, ${0.56 * alpha})`);
+      rightGrad.addColorStop(0.55, `rgba(249, 115, 22, ${0.2 * alpha})`);
+      rightGrad.addColorStop(1, "rgba(249, 115, 22, 0)");
+      ctx.fillStyle = rightGrad;
+      ctx.fillRect(W - sideDepth * 1.45, 0, sideDepth * 1.45, H);
+
+      // 2. Layered dancing flame tongues along bottom, top, left, and right edges
+      const drawHorizontalFlames = (isBottom, maxH, color, speed, phaseOffset) => {
+        const count = Math.max(12, Math.floor(W / 34));
+        const segW = W / count;
+        const baseY = isBottom ? H : 0;
+        const dir = isBottom ? -1 : 1;
+
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(0, baseY);
+        for (let i = 0; i < count; i++) {
+          const x0 = i * segW;
+          const xMid = x0 + segW * 0.5;
+          const x1 = x0 + segW;
+          const wave =
+            0.55 +
+            0.3 * Math.sin(t * speed + i * 1.7 + phaseOffset) +
+            0.15 * Math.cos(t * (speed * 1.37) - i * 2.4 + phaseOffset);
+          const peakH = maxH * wave;
+          const tipSway = Math.sin(t * (speed * 0.9) + i * 2.1) * (segW * 0.18);
+          ctx.quadraticCurveTo(xMid + tipSway, baseY + dir * peakH, x1, baseY + dir * (peakH * 0.2));
+        }
+        ctx.lineTo(W, baseY);
+        ctx.closePath();
+        ctx.fill();
+      };
+
+      const drawVerticalFlames = (isRight, maxW, color, speed, phaseOffset) => {
+        const count = Math.max(7, Math.floor(H / 34));
+        const segH = H / count;
+        const baseX = isRight ? W : 0;
+        const dir = isRight ? -1 : 1;
+
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(baseX, 0);
+        for (let i = 0; i < count; i++) {
+          const y0 = i * segH;
+          const yMid = y0 + segH * 0.5;
+          const y1 = y0 + segH;
+          const wave =
+            0.55 +
+            0.3 * Math.sin(t * speed + i * 1.9 + phaseOffset) +
+            0.15 * Math.cos(t * (speed * 1.3) - i * 2.1 + phaseOffset);
+          const peakW = maxW * wave;
+          const tipSway = Math.sin(t * (speed * 0.85) + i * 2.3) * (segH * 0.16);
+          ctx.quadraticCurveTo(baseX + dir * peakW, yMid + tipSway, baseX + dir * (peakW * 0.2), y1);
+        }
+        ctx.lineTo(baseX, H);
+        ctx.closePath();
+        ctx.fill();
+      };
+
+      const outerH = edgeDepth * (isTapFrenzy ? 1.05 : 0.9);
+      const innerH = outerH * 0.58;
+      const outerW = sideDepth * (isTapFrenzy ? 0.95 : 0.82);
+      const innerW = outerW * 0.56;
+
+      // Outer crimson flames
+      const outerColor = `rgba(220, 38, 38, ${0.58 * alpha})`;
+      drawHorizontalFlames(true, outerH, outerColor, 10.5, 0);
+      drawHorizontalFlames(false, outerH * 0.78, outerColor, 9.8, 1.4);
+      drawVerticalFlames(false, outerW, outerColor, 10.2, 2.3);
+      drawVerticalFlames(true, outerW, outerColor, 10.8, 3.7);
+
+      // Inner bright orange-gold flame cores
+      const innerColor = `rgba(251, 146, 60, ${0.52 * alpha})`;
+      drawHorizontalFlames(true, innerH, innerColor, 13.5, 0.8);
+      drawHorizontalFlames(false, innerH * 0.75, innerColor, 12.6, 2.2);
+      drawVerticalFlames(false, innerW, innerColor, 13.0, 3.1);
+      drawVerticalFlames(true, innerW, innerColor, 13.8, 4.5);
+
+      // 3. Drifting glowing embers around the fiery edges (zero per-frame allocation)
+      const emberCount = isTapFrenzy ? 22 : 16;
+      for (let i = 0; i < emberCount; i++) {
+        const cycle = (t * (0.65 + (i % 4) * 0.16) + i * 0.37) % 1;
+        const side = i % 4;
+        let ex;
+        let ey;
+        if (side === 0) {
+          // Bottom edge drifting up
+          ex = ((i * 97 + 43) % Math.max(40, Math.floor(W - 24))) + 12;
+          ey = H - cycle * (edgeDepth * 1.65);
+        } else if (side === 1) {
+          // Top edge drifting down
+          ex = ((i * 113 + 29) % Math.max(40, Math.floor(W - 24))) + 12;
+          ey = cycle * (edgeDepth * 1.25);
+        } else if (side === 2) {
+          // Left edge drifting right & up
+          ex = cycle * (sideDepth * 1.5);
+          ey = ((i * 71 + 31) % Math.max(40, Math.floor(H - 24))) + 12 - cycle * 12;
+        } else {
+          // Right edge drifting left & up
+          ex = W - cycle * (sideDepth * 1.5);
+          ey = ((i * 83 + 19) % Math.max(40, Math.floor(H - 24))) + 12 - cycle * 12;
+        }
+
+        const emberAlpha = Math.sin(cycle * Math.PI) * alpha;
+        ctx.fillStyle = i % 2 === 0 ? `rgba(250, 204, 21, ${0.9 * emberAlpha})` : `rgba(249, 115, 22, ${0.85 * emberAlpha})`;
+        ctx.beginPath();
+        ctx.arc(ex, ey, 2.2 + (i % 3) * 0.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
     },
 
     // Helper: Draw a static or animated portrait of any hero onto small UI canvases
