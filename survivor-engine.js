@@ -4,14 +4,306 @@
 // =========================================================================
 
 (function (global) {
+  const TUMBLER_ASSET_BASE = "assets/characters/tumbler/";
+
+  // Modular Character Part Registry (extensible via SurvivorEngine.registerCharacterPart)
+  const CHARACTER_PART_CATALOG = {
+    bases: [
+      { id: "t_base_000", name: "粉红底座", src: `${TUMBLER_ASSET_BASE}t_base_000.webp` },
+      { id: "t_base_001", name: "活力橙底座", src: `${TUMBLER_ASSET_BASE}t_base_001.webp` },
+      { id: "t_base_002", name: "西瓜底座", src: `${TUMBLER_ASSET_BASE}t_base_002.webp` }
+    ],
+    tops: [
+      { id: "t_top_000", name: "EDU HERO T恤", src: `${TUMBLER_ASSET_BASE}t_top_000.webp` },
+      { id: "t_top_001", name: "牛仔背带装", src: `${TUMBLER_ASSET_BASE}t_top_001.webp` }
+    ],
+    heads: [
+      { id: "t_head_000", name: "粉蓬蓬头", src: `${TUMBLER_ASSET_BASE}t_head_000.webp` }
+    ],
+    hats: [
+      { id: "none", name: "无帽子", backSrc: null, frontSrc: null },
+      {
+        id: "t_hat_001",
+        name: "麦穗草帽",
+        backSrc: `${TUMBLER_ASSET_BASE}t_hat_001_base.webp`,
+        frontSrc: `${TUMBLER_ASSET_BASE}t_hat_001_f.webp`
+      }
+    ]
+  };
+
+  // Extensible Hero Preset Catalog (new characters can be added here or via SurvivorEngine.registerHero)
   const HERO_CATALOG = [
-    { id: "goggles", name: "护目镜", fullName: "护目镜特工" },
-    { id: "rocker", name: "摇滚", fullName: "摇滚乐手" },
-    { id: "punk", name: "朋克", fullName: "朋克刺客" },
-    { id: "mask", name: "面具", fullName: "面具游侠" },
-    { id: "detective", name: "侦探", fullName: "橘发侦探" },
-    { id: "cat", name: "猫咪", fullName: "猫咪医生" }
+    {
+      id: "tumbler_eduhero",
+      name: "EDU HERO",
+      fullName: "EDU HERO 不倒翁",
+      renderer: "layered",
+      style: "tumbler",
+      parts: { base: "t_base_000", top: "t_top_000", head: "t_head_000", hat: "none" }
+    },
+    {
+      id: "tumbler_farmer",
+      name: "麦田农夫",
+      fullName: "麦田农夫不倒翁",
+      renderer: "layered",
+      style: "tumbler",
+      parts: { base: "t_base_001", top: "t_top_001", head: "t_head_000", hat: "t_hat_001" }
+    },
+    {
+      id: "tumbler_melon",
+      name: "西瓜勇士",
+      fullName: "西瓜草帽不倒翁",
+      renderer: "layered",
+      style: "tumbler",
+      parts: { base: "t_base_002", top: "t_top_000", head: "t_head_000", hat: "t_hat_001" }
+    },
+    { id: "goggles", name: "护目镜", fullName: "护目镜特工", renderer: "vector", legacy: true },
+    { id: "rocker", name: "摇滚", fullName: "摇滚乐手", renderer: "vector", legacy: true },
+    { id: "punk", name: "朋克", fullName: "朋克刺客", renderer: "vector", legacy: true },
+    { id: "mask", name: "面具", fullName: "面具游侠", renderer: "vector", legacy: true },
+    { id: "detective", name: "侦探", fullName: "橘发侦探", renderer: "vector", legacy: true },
+    { id: "cat", name: "猫咪", fullName: "猫咪医生", renderer: "vector", legacy: true }
   ];
+
+  // Cached Image Loader for Modular Layered Characters & Future Character Assets
+  const characterImageCache = new Map(); // src -> { img, loaded, error }
+
+  function getCachedCharacterImage(src) {
+    if (!src || typeof src !== "string") return null;
+    let entry = characterImageCache.get(src);
+    if (entry) return entry;
+
+    const img = new Image();
+    if (/^https?:\/\//i.test(src)) {
+      img.crossOrigin = "anonymous";
+    }
+    entry = { img, loaded: false, error: false };
+    img.onload = () => {
+      entry.loaded = true;
+    };
+    img.onerror = () => {
+      entry.error = true;
+    };
+    img.src = src;
+    characterImageCache.set(src, entry);
+    return entry;
+  }
+
+  function findPartInCatalog(category, id) {
+    const list = CHARACTER_PART_CATALOG[category];
+    if (!Array.isArray(list)) return null;
+    return list.find((p) => p.id === id) || null;
+  }
+
+  // Resolve ordered back-to-front layer URLs from either explicit layer array, part IDs/URLs, or a hero preset
+  function resolveCharacterLayerUrls(heroId, customParts = null) {
+    const heroDef = HERO_CATALOG.find((h) => h.id === heroId) || null;
+
+    // Explicit ordered layers array takes top priority (ideal for arbitrary future multi-layer characters)
+    if (customParts && Array.isArray(customParts.layers) && customParts.layers.length > 0) {
+      return {
+        urls: customParts.layers.filter((u) => typeof u === "string" && u.trim()),
+        style: customParts.style || (heroDef && heroDef.style) || "tumbler"
+      };
+    }
+
+    if (heroDef && Array.isArray(heroDef.layers) && heroDef.layers.length > 0 && !customParts) {
+      return {
+        urls: heroDef.layers.filter((u) => typeof u === "string" && u.trim()),
+        style: heroDef.style || "tumbler"
+      };
+    }
+
+    const activeParts =
+      customParts && typeof customParts === "object"
+        ? { ...(heroDef && heroDef.parts ? heroDef.parts : {}), ...customParts }
+        : heroDef && heroDef.renderer === "layered" && heroDef.parts
+        ? heroDef.parts
+        : null;
+
+    if (!activeParts) return null;
+
+    const basePart = activeParts.base ? findPartInCatalog("bases", activeParts.base) : null;
+    const topPart = activeParts.top ? findPartInCatalog("tops", activeParts.top) : null;
+    const headPart = activeParts.head ? findPartInCatalog("heads", activeParts.head) : null;
+    const hatPart = activeParts.hat ? findPartInCatalog("hats", activeParts.hat) : null;
+
+    const hatBackUrl = activeParts.hatBackUrl || (hatPart ? hatPart.backSrc : null);
+    const baseUrl = activeParts.baseUrl || (basePart ? basePart.src : null);
+    const topUrl = activeParts.topUrl || (topPart ? topPart.src : null);
+    const headUrl = activeParts.headUrl || (headPart ? headPart.src : null);
+    const hatFrontUrl = activeParts.hatFrontUrl || (hatPart ? hatPart.frontSrc : null);
+
+    // Exact Z-order: Hat Back -> Tumbler Base -> Outfit Top -> Head -> Hat Front
+    const urls = [hatBackUrl, baseUrl, topUrl, headUrl, hatFrontUrl].filter(Boolean);
+    if (urls.length === 0) return null;
+
+    return {
+      urls,
+      style: activeParts.style || (heroDef && heroDef.style) || "tumbler"
+    };
+  }
+
+  function preloadCharacterLayers(urls) {
+    if (!Array.isArray(urls)) return;
+    urls.forEach((src) => getCachedCharacterImage(src));
+  }
+
+  // Warm-preload default Edu Hero tumbler layers immediately
+  preloadCharacterLayers(resolveCharacterLayerUrls("tumbler_eduhero")?.urls);
+
+  // -----------------------------------------------------------------------
+  // In-Game Battlefield Background Catalog (5 Painted Stage Maps + Flowing Ocean FX)
+  // Switches once every 10 stages, starting with the grassland highway map (Stage 1-10).
+  // Bottom foreground scenery is cropped off so the asphalt road stays wide & roomy
+  // (like the classic spacious road) while upper scenery keeps natural proportions!
+  // -----------------------------------------------------------------------
+  const STAGES_PER_BATTLE_BG = 10;
+
+  const BATTLE_BG_CATALOG = [
+    {
+      id: "highway",
+      name: "阳光森林公路",
+      src: "background/highway.jpg",
+      // Crop out lower lawn below bottom silver guardrail
+      cropTopNorm: 0.14,
+      roadTopNorm: 0.498,
+      dashTopNorm: 0.580,
+      dashBottomNorm: 0.602,
+      roadBottomNorm: 0.696,
+      cropBottomNorm: 0.774,
+      targetRoadTop: 0.38,
+      targetRoadBottom: 0.91
+    },
+    {
+      id: "toytown",
+      name: "玩具小镇街道",
+      src: "background/toytown.jpg",
+      // Crop out bottom sidewalk & foreground roofs; keep green treetops + glowing shops + spacious road
+      cropTopNorm: 0.145,
+      roadTopNorm: 0.506,
+      dashTopNorm: 0.573,
+      dashBottomNorm: 0.592,
+      roadBottomNorm: 0.692,
+      cropBottomNorm: 0.728,
+      targetRoadTop: 0.37,
+      targetRoadBottom: 0.93
+    },
+    {
+      id: "ocean_bridge",
+      name: "碧海跨海高桥",
+      src: "background/ocean_bridge.jpg",
+      // Crop out lower ocean/pillars below bottom guardrail; showcase sun + sky + flowing upper ocean + spacious bridge road
+      cropTopNorm: 0.135,
+      roadTopNorm: 0.508,
+      dashTopNorm: 0.580,
+      dashBottomNorm: 0.602,
+      roadBottomNorm: 0.688,
+      cropBottomNorm: 0.768,
+      targetRoadTop: 0.39,
+      targetRoadBottom: 0.91,
+      animatedOcean: true,
+      ocean: {
+        horizonNorm: 0.295,
+        upperWaterEndNorm: 0.449
+      }
+    },
+    {
+      id: "dunes",
+      name: "金色沙丘公路",
+      src: "background/dunes.jpg",
+      // Crop out lower foreground dune expanse; leave a crisp golden sand shoulder at bottom
+      cropTopNorm: 0.11,
+      roadTopNorm: 0.478,
+      dashTopNorm: 0.531,
+      dashBottomNorm: 0.549,
+      roadBottomNorm: 0.622,
+      cropBottomNorm: 0.670,
+      targetRoadTop: 0.38,
+      targetRoadBottom: 0.92
+    },
+    {
+      id: "snowy",
+      name: "雪松冬日公路",
+      src: "background/snowy.jpg",
+      // Crop out lower foreground snowfield; keep the cute puffy snowbank rim along the bottom edge
+      cropTopNorm: 0.10,
+      roadTopNorm: 0.480,
+      dashTopNorm: 0.531,
+      dashBottomNorm: 0.549,
+      roadBottomNorm: 0.606,
+      cropBottomNorm: 0.666,
+      targetRoadTop: 0.38,
+      targetRoadBottom: 0.92
+    }
+  ];
+
+  function getBattleBgIndexForStage(stageNumber) {
+    const safeStage = Math.max(1, Math.floor(stageNumber || 1));
+    return Math.floor((safeStage - 1) / STAGES_PER_BATTLE_BG) % BATTLE_BG_CATALOG.length;
+  }
+
+  const battleBgCache = new Map(); // id -> { img, loaded, error, oceanCache }
+
+  function buildOceanWaterCache(img, oceanSpec) {
+    if (!img || !img.naturalWidth || !oceanSpec) return null;
+    try {
+      const iw = img.naturalWidth;
+      const ih = img.naturalHeight;
+
+      // Seamless horizontally mirrored strip for Upper Ocean (horizon -> bridge top rail)
+      const uY = Math.round(oceanSpec.horizonNorm * ih);
+      const uH = Math.max(8, Math.round((oceanSpec.upperWaterEndNorm - oceanSpec.horizonNorm) * ih));
+      const upperCanvas = document.createElement("canvas");
+      upperCanvas.width = iw * 2;
+      upperCanvas.height = uH;
+      const uCtx = upperCanvas.getContext("2d");
+      uCtx.drawImage(img, 0, uY, iw, uH, 0, 0, iw, uH);
+      uCtx.save();
+      uCtx.translate(iw * 2, 0);
+      uCtx.scale(-1, 1);
+      uCtx.drawImage(img, 0, uY, iw, uH, 0, 0, iw, uH);
+      uCtx.restore();
+
+      return {
+        upperCanvas,
+        upperPeriodW: iw * 2,
+        upperSrcH: uH
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function getBattleBgEntry(bgDef) {
+    if (!bgDef) return null;
+    let entry = battleBgCache.get(bgDef.id);
+    if (entry) return entry;
+
+    const img = new Image();
+    entry = { img, loaded: false, error: false, oceanCache: null };
+    img.onload = () => {
+      entry.loaded = true;
+      if (bgDef.animatedOcean && bgDef.ocean) {
+        entry.oceanCache = buildOceanWaterCache(img, bgDef.ocean);
+      }
+    };
+    img.onerror = () => {
+      entry.error = true;
+    };
+    img.src = encodeURI(bgDef.src);
+    battleBgCache.set(bgDef.id, entry);
+    return entry;
+  }
+
+  // Lazy-load battlefield backgrounds on demand (never download all 5 maps on Home or Minimalist Mode)
+  function preloadBattleBgForStage(stageNumber) {
+    const idx = getBattleBgIndexForStage(stageNumber);
+    const currentBg = BATTLE_BG_CATALOG[idx];
+    if (currentBg) getBattleBgEntry(currentBg);
+    const nextBg = BATTLE_BG_CATALOG[(idx + 1) % BATTLE_BG_CATALOG.length];
+    if (nextBg) getBattleBgEntry(nextBg);
+  }
 
   function roundRectPath(ctx, x, y, w, h, r) {
     const radius = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
@@ -552,6 +844,95 @@
   // Draw any of the 6 Survivor.io heroes (or a backend-supplied custom avatar)
   // Centered at (0, 0), nominal height ~56px before scaling
   // -----------------------------------------------------------------------
+  function drawTumblerLeftHandGrip(ctx, x, y, angle = 0) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+
+    // Cute soft-3D peach paw matching the tumbler's arm shading, gripping the weapon handle
+    const grad = ctx.createRadialGradient(-1.4, -1.4, 0.6, 0, 0, 5.0);
+    grad.addColorStop(0, "#ffefe3");
+    grad.addColorStop(0.55, "#fac6a3");
+    grad.addColorStop(1, "#df946e");
+
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = "rgba(165, 92, 58, 0.55)";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 4.1, 3.3, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Soft glossy highlight dot on top of knuckle
+    ctx.fillStyle = "rgba(255, 255, 255, 0.5)";
+    ctx.beginPath();
+    ctx.ellipse(-1.2, -1.2, 1.5, 0.9, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawTumblerShootFace(ctx, drawX, drawY, drawSize) {
+    // Exact normalized coordinates matching t_head_000.webp right-facing eyes
+    const lx = drawX + 0.58 * drawSize;
+    const ly = drawY + 0.49 * drawSize;
+    const rx = drawX + 0.651 * drawSize;
+    const ry = drawY + 0.483 * drawSize;
+
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    // Soft peach eye-mask ovals covering the idle black oval eyes cleanly without touching pink hair
+    ctx.fillStyle = "#fde0ca";
+    ctx.beginPath();
+    ctx.ellipse(lx, ly, 2.2, 3.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#fbd4b8";
+    ctx.beginPath();
+    ctx.ellipse(rx, ry, 2.0, 3.0, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle rosy cheek blushes
+    ctx.fillStyle = "rgba(244, 114, 146, 0.36)";
+    ctx.beginPath();
+    ctx.ellipse(lx - 1.9, ly + 2.3, 1.45, 0.85, 0, 0, Math.PI * 2);
+    ctx.ellipse(rx + 1.4, ry + 2.2, 1.25, 0.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cute shooting expression: "> 。<"
+    ctx.strokeStyle = "#231815";
+    ctx.lineWidth = 1.65;
+
+    // Left eye ">"
+    ctx.beginPath();
+    ctx.moveTo(lx - 1.45, ly - 1.6);
+    ctx.lineTo(lx + 1.15, ly);
+    ctx.lineTo(lx - 1.45, ly + 1.6);
+    ctx.stroke();
+
+    // Right eye "<"
+    ctx.beginPath();
+    ctx.moveTo(rx + 1.35, ry - 1.55);
+    ctx.lineTo(rx - 1.05, ry);
+    ctx.lineTo(rx + 1.35, ry + 1.55);
+    ctx.stroke();
+
+    // Tiny cute "。" mouth centered below the squinting eyes
+    const mx = (lx + rx) * 0.5 + 0.25;
+    const my = (ly + ry) * 0.5 + 2.75;
+    ctx.fillStyle = "#fda4af";
+    ctx.strokeStyle = "#231815";
+    ctx.lineWidth = 1.15;
+    ctx.beginPath();
+    ctx.arc(mx, my, 1.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
   function drawHeroSprite(ctx, heroId, opts = {}) {
     const {
       time = 0,
@@ -565,14 +946,22 @@
       showWeapon = true,
       showShadow = true,
       aimAngle = 0,
-      customAvatarImg = null
+      shootFace = false,
+      customAvatarImg = null,
+      characterParts = null
     } = opts;
 
-    const bob = Math.sin(time * 6.5) * 2.1;
+    const layeredSpec =
+      !(customAvatarImg && customAvatarImg.complete && customAvatarImg.naturalWidth > 0)
+        ? resolveCharacterLayerUrls(heroId, characterParts)
+        : null;
+    const isTumbler = Boolean(layeredSpec && layeredSpec.style === "tumbler");
+    const bob = isTumbler ? Math.abs(Math.sin(time * 4.4)) * 1.1 : Math.sin(time * 6.5) * 2.1;
+    const wobbleAngle = isTumbler ? Math.sin(time * 4.4) * 0.068 - recoil * 0.017 : 0;
 
     ctx.save();
     ctx.scale(scale, scale);
-    ctx.translate(-recoil, bob);
+    ctx.translate(-recoil, isTumbler ? 0 : bob);
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
 
@@ -588,18 +977,60 @@
     if (showShadow) {
       ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
       ctx.beginPath();
-      ctx.ellipse(0, 26 - bob, 20, 6.2, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 26 - (isTumbler ? 0 : bob), isTumbler ? 18 : 20, 6.2, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // If backend supplied a custom student character image, draw it cleanly inside hero bounds
+    let drewLayered = false;
+
+    // 1. Single-image backend custom avatar override
     if (customAvatarImg && customAvatarImg.complete && customAvatarImg.naturalWidth > 0) {
-      const maxDim = 54;
+      const maxDim = 58;
       const ratio = Math.min(maxDim / customAvatarImg.naturalWidth, maxDim / customAvatarImg.naturalHeight);
       const dw = customAvatarImg.naturalWidth * ratio;
       const dh = customAvatarImg.naturalHeight * ratio;
       ctx.drawImage(customAvatarImg, -dw / 2, 24 - dh, dw, dh);
-    } else {
+    } else if (layeredSpec && layeredSpec.urls.length > 0) {
+      // 2. Modular Layered Character Renderer (Tumbler & future multi-layer characters)
+      const entries = layeredSpec.urls.map((src) => getCachedCharacterImage(src));
+      const readyEntries = entries.filter((e) => e && e.loaded && e.img.naturalWidth > 0);
+      if (readyEntries.length > 0) {
+        drewLayered = true;
+        const drawSize = 68;
+        ctx.save();
+        if (isTumbler) {
+          // Authentic tumbler rock pivoting cleanly around the rounded base bottom
+          ctx.translate(0, 25);
+          ctx.rotate(wobbleAngle);
+          ctx.translate(0, -25 - bob);
+        }
+        const drawX = -drawSize / 2;
+        const drawY = 26 - drawSize * 0.97;
+        for (const entry of readyEntries) {
+          ctx.drawImage(entry.img, drawX, drawY, drawSize, drawSize);
+        }
+
+        // Cute "> 。<" shooting expression drawn directly on face inside tumbler transform!
+        if (shootFace) {
+          drawTumblerShootFace(ctx, drawX, drawY, drawSize);
+        }
+
+        // Weapon held naturally by the character's forward Left Hand (moves with tumbler wobble!)
+        if (showWeapon) {
+          if (hasShotgun) {
+            drawShotgunWeapon(ctx, 24.5, 6.8, 0.54, aimAngle, chargeGlow, muzzleFlash);
+            drawTumblerLeftHandGrip(ctx, 21.6, 11.4, aimAngle);
+          } else {
+            drawRevolverWeapon(ctx, 23.0, 6.8, 0.5, aimAngle, chargeGlow, muzzleFlash);
+            drawTumblerLeftHandGrip(ctx, 17.8, 10.6, aimAngle);
+          }
+        }
+        ctx.restore();
+      }
+    }
+
+    if (!drewLayered && !(customAvatarImg && customAvatarImg.complete && customAvatarImg.naturalWidth > 0)) {
+      // 3. Built-in vector fallback (for legacy hero IDs or while layered images warm up on first frame)
       // Two Pointy Chibi Black Legs
       ctx.fillStyle = "#111111";
       ctx.beginPath();
@@ -1026,8 +1457,8 @@
     }
     } // end built-in vector hero branch
 
-    // Held Weapon: Exact Survivor.io Revolver or Double-Barrel Shotgun!
-    if (showWeapon) {
+    // Held Weapon for legacy vector / single-avatar branch (layered tumbler draws weapon inside wobble transform)
+    if (showWeapon && !drewLayered) {
       if (hasShotgun) {
         drawShotgunWeapon(ctx, 21, 5, 0.85, aimAngle, chargeGlow, muzzleFlash);
       } else {
@@ -1919,9 +2350,34 @@
     }
   };
 
-  function getBossConfigForStage(stage) {
+  const DEFAULT_DIFFICULTY_CONFIG = {
+    id: "normal",
+    maxHp: 3,
+    freezeDuration: 5.0,
+    supplyDropChance: 0.14,
+    allowHealDrop: true,
+    healWeight: 1,
+    crossSecondsBase: 25.5,
+    crossSecondsMin: 12.5,
+    crossSecondsStep: 0.72,
+    spawnIntervalBase: 2.75,
+    spawnIntervalMin: 1.35,
+    maxOnScreenBonus: 0,
+    rushDuration: 0.95,
+    rushSpeedMult: 3.2,
+    freezeWrongPenaltySec: 0.8,
+    eliteStartStage: 3,
+    eliteScale: 1.0,
+    eliteHp: 2,
+    bossHpScale: 1.0,
+    consecutiveWrongPenaltyCount: 0
+  };
+
+  function getBossConfigForStage(stage, diffCfg = DEFAULT_DIFFICULTY_CONFIG) {
     const bossTier = Math.max(1, Math.floor(stage / 10));
-    const maxHp = 100 + (bossTier - 1) * 50; // Stage 10: 100, Stage 20: 150, Stage 30: 200...
+    const hpScale = diffCfg && typeof diffCfg.bossHpScale === "number" ? diffCfg.bossHpScale : 1.0;
+    const rawHp = 100 + (bossTier - 1) * 50; // Stage 10: 100, Stage 20: 150, Stage 30: 200...
+    const maxHp = Math.max(40, Math.round((rawHp * hpScale) / 5) * 5);
     const summonInterval = Math.max(9.0, 12.0 - Math.max(0, bossTier - 2) * 0.8);
 
     if (bossTier === 1) {
@@ -1980,22 +2436,31 @@
     };
   }
 
-  function getStageConfig(stage) {
+  function getStageConfig(stage, diffCfg = DEFAULT_DIFFICULTY_CONFIG) {
     const safeStage = Math.max(1, Math.floor(stage));
     const slot = ((safeStage - 1) % 10) + 1;
     const cycle = Math.floor((safeStage - 1) / 10);
+    const cfg = diffCfg || DEFAULT_DIFFICULTY_CONFIG;
 
     if (slot === 10) {
       return {
         stage: safeStage,
         isBoss: true,
-        boss: getBossConfigForStage(safeStage)
+        boss: getBossConfigForStage(safeStage, cfg)
       };
     }
 
     const base = STAGE_BASE_LAYOUTS[slot] || { normal: 8, elite: 2 };
     const normalCount = base.normal + cycle * 2;
-    const eliteCount = cycle > 0 ? Math.max(2, base.elite + cycle * 2) : base.elite;
+    const rawElite = cycle > 0 ? Math.max(2, base.elite + cycle * 2) : base.elite;
+    const eliteStartStage = typeof cfg.eliteStartStage === "number" ? cfg.eliteStartStage : 3;
+    const eliteScale = typeof cfg.eliteScale === "number" ? cfg.eliteScale : 1.0;
+
+    let eliteCount = 0;
+    if (safeStage >= eliteStartStage) {
+      const baseline = rawElite > 0 ? rawElite : Math.max(1, Math.floor(safeStage / 2));
+      eliteCount = Math.max(0, Math.round(baseline * eliteScale));
+    }
 
     return {
       stage: safeStage,
@@ -2043,7 +2508,9 @@
   // -----------------------------------------------------------------------
   const SurvivorEngine = {
     HERO_CATALOG,
+    CHARACTER_PART_CATALOG,
     ELITE_CATALOG,
+    BATTLE_BG_CATALOG,
     getStageConfig,
     getBossConfigForStage,
     canvas: null,
@@ -2061,11 +2528,15 @@
     running: false,
     paused: false,
     waitingCountdown: false,
+    stageIntroHold: false,
     gameOver: false,
     tutorialMode: false,
     tutorialRushDemo: false,
     tutorialHoldPosition: false,
-    heroId: "goggles",
+    difficultyConfig: { ...DEFAULT_DIFFICULTY_CONFIG },
+    battleBgOverride: null, // Optional index (0..4) or id string to lock a specific stage background
+    heroId: "tumbler_eduhero",
+    characterParts: null,
     customAvatarUrl: null,
     customAvatarImg: null,
     maxHp: 3,
@@ -2084,6 +2555,7 @@
     shakeTime: 0,
     rushTimer: 0,
     heroRecoil: 0,
+    heroShootFaceTimer: 0,
     muzzleFlash: 0,
     chargeGlow: 0,
     heroHitFlash: 0,
@@ -2120,6 +2592,8 @@
     callbacks: {
       onHudUpdate: null,
       onStageChange: null,
+      onStageIntro: null,
+      onBgChange: null,
       onArmorBreak: null,
       onBossHit: null,
       onBossKnockdown: null,
@@ -2153,32 +2627,134 @@
       if (rect.width < 10 || rect.height < 10) return;
       this.W = rect.width;
       this.H = rect.height;
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      // Cap DPR at 1.75 for crisp rendering without overheating low-end laptops/Chromebooks
+      this.dpr = Math.min(window.devicePixelRatio || 1, 1.75);
       this.canvas.width = Math.floor(this.W * this.dpr);
       this.canvas.height = Math.floor(this.H * this.dpr);
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      if ((this.paused || this.gameOver) && !this.rafId) {
+        this.render();
+      }
+    },
+
+    getActiveBattleBg() {
+      if (this.battleBgOverride !== null && this.battleBgOverride !== undefined) {
+        if (typeof this.battleBgOverride === "number") {
+          const idx =
+            ((Math.floor(this.battleBgOverride) % BATTLE_BG_CATALOG.length) +
+              BATTLE_BG_CATALOG.length) %
+            BATTLE_BG_CATALOG.length;
+          return BATTLE_BG_CATALOG[idx];
+        }
+        const byId = BATTLE_BG_CATALOG.find((b) => b.id === this.battleBgOverride);
+        if (byId) return byId;
+      }
+      const stageIdx = getBattleBgIndexForStage(this.stage);
+      return BATTLE_BG_CATALOG[stageIdx] || BATTLE_BG_CATALOG[0];
+    },
+
+    // Lock or reset battlefield background (pass 0..4, bg id like "ocean_bridge", or null for auto per-stage)
+    setBattleBackground(idOrIndex = null) {
+      this.battleBgOverride = idOrIndex;
+      const bg = this.getActiveBattleBg();
+      if (bg) getBattleBgEntry(bg);
+      if (bg && typeof this.callbacks.onBgChange === "function") {
+        this.callbacks.onBgChange({ bgId: bg.id, bgName: bg.name, stage: this.stage });
+      }
+      return bg ? bg.id : null;
     },
 
     getLayoutMetrics() {
       const W = this.W;
       const H = this.H;
-      const topLawnH = Math.round(H * 0.22);
-      const curbH = Math.max(8, Math.round(H * 0.045));
-      const bottomMarginH = Math.max(18, Math.round(H * 0.095));
-      const roadTop = topLawnH + curbH;
-      const roadBottom = H - bottomMarginH;
-      const roadHeight = Math.max(80, roadBottom - roadTop);
+      const bg = this.getActiveBattleBg();
+      const topRatio = bg && typeof bg.targetRoadTop === "number" ? bg.targetRoadTop : 0.37;
+      const botRatio = bg && typeof bg.targetRoadBottom === "number" ? bg.targetRoadBottom : 0.92;
+      const roadTop = Math.round(H * topRatio);
+      const roadBottom = Math.round(H * botRatio);
+      const roadHeight = Math.max(96, roadBottom - roadTop);
+      const topLawnH = Math.max(10, roadTop - 10);
+      const curbH = 10;
+      const bottomMarginH = Math.max(10, H - roadBottom);
       const defenseX = Math.max(86, Math.min(148, W * 0.165));
       const heroX = Math.max(46, defenseX - 42);
-      const heroY = roadTop + roadHeight * 0.52;
-      const entityScale = Math.max(0.74, Math.min(1.16, H / 305));
-      return { W, H, topLawnH, curbH, bottomMarginH, roadTop, roadBottom, roadHeight, defenseX, heroX, heroY, entityScale };
+      const heroY = Math.round(roadTop + roadHeight * 0.50);
+      const entityScale = Math.max(0.7, Math.min(1.12, H / 320));
+      return {
+        W,
+        H,
+        topLawnH,
+        curbH,
+        bottomMarginH,
+        roadTop,
+        roadBottom,
+        roadHeight,
+        defenseX,
+        heroX,
+        heroY,
+        entityScale,
+        battleBg: bg
+      };
+    },
+
+    registerCharacterPart(category, partDef) {
+      if (!category || !partDef || !partDef.id) return false;
+      if (!Array.isArray(CHARACTER_PART_CATALOG[category])) {
+        CHARACTER_PART_CATALOG[category] = [];
+      }
+      const list = CHARACTER_PART_CATALOG[category];
+      const idx = list.findIndex((p) => p.id === partDef.id);
+      if (idx >= 0) {
+        list[idx] = { ...list[idx], ...partDef };
+      } else {
+        list.push({ ...partDef });
+      }
+      if (partDef.src) getCachedCharacterImage(partDef.src);
+      if (partDef.backSrc) getCachedCharacterImage(partDef.backSrc);
+      if (partDef.frontSrc) getCachedCharacterImage(partDef.frontSrc);
+      return true;
+    },
+
+    registerHero(heroDef) {
+      if (!heroDef || !heroDef.id) return false;
+      const entry = {
+        renderer: heroDef.layers || heroDef.parts ? "layered" : "vector",
+        style: "tumbler",
+        ...heroDef
+      };
+      const idx = HERO_CATALOG.findIndex((h) => h.id === entry.id);
+      if (idx >= 0) {
+        HERO_CATALOG[idx] = entry;
+      } else {
+        // Insert new custom characters before legacy vector fallbacks
+        const firstLegacyIdx = HERO_CATALOG.findIndex((h) => h.legacy);
+        if (firstLegacyIdx >= 0) {
+          HERO_CATALOG.splice(firstLegacyIdx, 0, entry);
+        } else {
+          HERO_CATALOG.push(entry);
+        }
+      }
+      const spec = resolveCharacterLayerUrls(entry.id, null);
+      if (spec) preloadCharacterLayers(spec.urls);
+      return true;
     },
 
     setHero(heroId) {
       if (HERO_CATALOG.some((h) => h.id === heroId)) {
         this.heroId = heroId;
+        const spec = resolveCharacterLayerUrls(this.heroId, this.characterParts);
+        if (spec) preloadCharacterLayers(spec.urls);
       }
+    },
+
+    setCharacterParts(parts) {
+      if (!parts || typeof parts !== "object") {
+        this.characterParts = null;
+      } else {
+        this.characterParts = { ...parts };
+      }
+      const spec = resolveCharacterLayerUrls(this.heroId, this.characterParts);
+      if (spec) preloadCharacterLayers(spec.urls);
     },
 
     setCustomAvatar(url) {
@@ -2206,9 +2782,22 @@
 
     start(options = {}) {
       this.resize();
+      const diffCfg = {
+        ...DEFAULT_DIFFICULTY_CONFIG,
+        ...(options.difficultyConfig && typeof options.difficultyConfig === "object"
+          ? options.difficultyConfig
+          : {})
+      };
+      this.difficultyConfig = diffCfg;
+      this.maxHp = Math.max(1, diffCfg.maxHp || 3);
+      this.FREEZE_DURATION = typeof diffCfg.freezeDuration === "number" ? diffCfg.freezeDuration : 5.0;
+      this.SUPPLY_DROP_CHANCE =
+        typeof diffCfg.supplyDropChance === "number" ? diffCfg.supplyDropChance : 0.14;
+
       this.running = true;
       this.paused = false;
       this.waitingCountdown = Boolean(options.waitForCountdown);
+      this.stageIntroHold = false;
       this.gameOver = false;
       this.tutorialMode = Boolean(options.tutorialMode);
       this.tutorialRushDemo = false;
@@ -2226,6 +2815,7 @@
       this.shakeTime = 0;
       this.rushTimer = 0;
       this.heroRecoil = 0;
+      this.heroShootFaceTimer = 0;
       this.muzzleFlash = 0;
       this.chargeGlow = 0;
       this.heroHitFlash = 0;
@@ -2272,6 +2862,11 @@
         this.setupStage(1, { showBanner: true, spawnImmediately: true });
       }
 
+      // Lazy-load only current stage map (+ warm next stage) when entering Zombie Mode
+      const initialBg = this.getActiveBattleBg();
+      if (initialBg) getBattleBgEntry(initialBg);
+      preloadBattleBgForStage(this.stage);
+
       this.emitHud();
       this.lastTs = performance.now();
       if (!this.rafId) {
@@ -2280,9 +2875,9 @@
     },
 
     setupStage(stageNumber, options = {}) {
-      const { showBanner = true, spawnImmediately = true } = options;
+      const { showBanner = true, spawnImmediately = true, triggerIntro = false } = options;
       const m = this.getLayoutMetrics();
-      const cfg = getStageConfig(stageNumber);
+      const cfg = getStageConfig(stageNumber, this.difficultyConfig);
 
       this.stage = cfg.stage;
       this.wave = cfg.stage;
@@ -2290,6 +2885,9 @@
       this.stageSpawnQueue = [];
       this.boss = null;
       this.waveBannerIsBoss = Boolean(cfg.isBoss);
+
+      const useExternalIntro =
+        Boolean(triggerIntro) && typeof this.callbacks.onStageIntro === "function";
 
       if (cfg.isBoss) {
         const b = cfg.boss;
@@ -2328,25 +2926,38 @@
           defeated: false,
           defeatTimer: 0
         };
-        if (showBanner) {
-          this.waveBannerText = `第 ${cfg.stage} 关 · ⚠️ BOSS ${b.name}来袭!`;
+        if (showBanner && !useExternalIntro) {
+          this.waveBannerText = `STAGE ${cfg.stage} · ⚠️ BOSS ${b.name}来袭!`;
           this.waveBannerTimer = 2.3;
         }
         this.shakeTime = Math.max(this.shakeTime, 0.32);
       } else {
         this.stageSpawnQueue = buildStageSpawnQueue(cfg);
         this.stageTotalCount = this.stageSpawnQueue.length;
-        if (showBanner) {
+        if (showBanner && !useExternalIntro) {
           this.waveBannerText =
             cfg.eliteCount > 0
-              ? `第 ${cfg.stage} 关 · 含 ${cfg.eliteCount} 只精英!`
-              : `第 ${cfg.stage} 关 · 消灭 ${cfg.totalCount} 只僵尸!`;
+              ? `STAGE ${cfg.stage} · 含 ${cfg.eliteCount} 只精英!`
+              : `STAGE ${cfg.stage} · 消灭 ${cfg.totalCount} 只僵尸!`;
           this.waveBannerTimer = 1.8;
         }
-        if (spawnImmediately) {
+        if (spawnImmediately && !useExternalIntro) {
           this.spawnNextStageEnemy();
         }
         this.spawnCooldown = 1.65;
+      }
+
+      if (useExternalIntro) {
+        this.stageIntroHold = true;
+        this.callbacks.onStageIntro({
+          stage: this.stage,
+          isBoss: Boolean(cfg.isBoss),
+          bossName: cfg.boss ? cfg.boss.name : null,
+          totalCount: cfg.isBoss ? 1 : cfg.totalCount,
+          eliteCount: cfg.isBoss ? 0 : cfg.eliteCount
+        });
+      } else {
+        this.stageIntroHold = false;
       }
 
       if (typeof this.callbacks.onStageChange === "function") {
@@ -2356,6 +2967,26 @@
           bossName: cfg.boss ? cfg.boss.name : null
         });
       }
+      const activeBg = this.getActiveBattleBg();
+      if (activeBg) getBattleBgEntry(activeBg);
+      preloadBattleBgForStage(this.stage);
+      if (activeBg && typeof this.callbacks.onBgChange === "function") {
+        this.callbacks.onBgChange({
+          bgId: activeBg.id,
+          bgName: activeBg.name,
+          stage: this.stage
+        });
+      }
+      this.emitHud();
+    },
+
+    releaseStageIntro() {
+      if (!this.running || this.gameOver) return;
+      this.stageIntroHold = false;
+      if (!this.boss && this.zombies.length === 0 && this.stageSpawnQueue.length > 0) {
+        this.spawnNextStageEnemy();
+        this.spawnCooldown = 1.65;
+      }
       this.emitHud();
     },
 
@@ -2364,22 +2995,24 @@
       if (!this.running || this.gameOver) return;
       this.tutorialMode = false;
       this.waitingCountdown = false;
+      this.stageIntroHold = false;
       this.zombies = [];
       this.bullets = [];
       this.airstrikeBombs = [];
       this.flyingDebris = [];
-      this.setupStage(stageNumber, { showBanner: true, spawnImmediately: true });
+      this.setupStage(stageNumber, { showBanner: true, spawnImmediately: true, triggerIntro: true });
     },
 
     beginLiveWave() {
       this.waitingCountdown = false;
+      this.stageIntroHold = false;
       this.tutorialMode = false;
       this.tutorialRushDemo = false;
       this.tutorialHoldPosition = false;
       this.rushTimer = 0;
       this.zombies = [];
       this.bullets = [];
-      this.setupStage(1, { showBanner: true, spawnImmediately: true });
+      this.setupStage(1, { showBanner: false, spawnImmediately: true, triggerIntro: false });
     },
 
     holdForCountdown() {
@@ -2488,12 +3121,22 @@
     pause() {
       if (!this.running || this.gameOver) return;
       this.paused = true;
+      this.shakeTime = 0;
+      if (this.rafId) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+      // Render one steady unshaken frame, then halt 60fps loop to save CPU/GPU
+      this.render();
     },
 
     resume() {
       if (!this.running || this.gameOver) return;
       this.paused = false;
       this.lastTs = performance.now();
+      if (!this.rafId) {
+        this.rafId = requestAnimationFrame((ts) => this.loop(ts));
+      }
     },
 
     spawnZombie(customX = null, options = {}) {
@@ -2502,8 +3145,9 @@
 
       const lanes = 4;
       const laneIdx = Math.floor(Math.random() * lanes);
-      const minY = m.roadTop + 32 * m.entityScale;
-      const maxY = Math.max(minY + 10, m.roadBottom - 30 * m.entityScale);
+      // Spread zombies generously across the spacious painted asphalt road (4 distinct lanes)
+      const minY = m.roadTop + Math.max(18 * m.entityScale, m.roadHeight * 0.14);
+      const maxY = Math.max(minY + 12, m.roadBottom - Math.max(30 * m.entityScale, m.roadHeight * 0.18));
       const t = lanes > 1 ? laneIdx / (lanes - 1) : 0.5;
       const laneY = Math.max(minY, Math.min(maxY, minY + (maxY - minY) * t + (Math.random() * 8 - 4)));
 
@@ -2518,15 +3162,20 @@
         type = pool[Math.floor(Math.random() * pool.length)];
       }
 
-      // Width-normalized speed scaling gently across stages
+      // Width-normalized speed scaling gently across stages & difficulty
+      const diff = this.difficultyConfig || DEFAULT_DIFFICULTY_CONFIG;
       const travelDist = Math.max(240, m.W - m.defenseX);
-      const baseCrossSeconds = Math.max(12.5, 25.5 - (this.stage - 1) * 0.72);
+      const baseCrossSeconds = Math.max(
+        diff.crossSecondsMin,
+        diff.crossSecondsBase - (this.stage - 1) * diff.crossSecondsStep
+      );
       const baseSpeed =
         (travelDist / baseCrossSeconds) *
         (0.9 + Math.random() * 0.2) *
         (eliteSpec ? eliteSpec.speedMult : 1.0);
 
-      const maxHp = eliteSpec ? eliteSpec.maxHp : 1;
+      const eliteHp = typeof diff.eliteHp === "number" ? diff.eliteHp : 2;
+      const maxHp = eliteSpec ? Math.max(1, eliteHp) : 1;
 
       const zombie = {
         id: Math.random() + performance.now(),
@@ -2583,6 +3232,7 @@
 
       if (useShotgun) {
         this.heroRecoil = 11.5;
+        this.heroShootFaceTimer = 0.44;
         this.muzzleFlash = 0.16;
         this.chargeGlow = 0;
         this.shakeTime = Math.max(this.shakeTime, 0.14);
@@ -2622,6 +3272,7 @@
       }
 
       this.heroRecoil = 7.5;
+      this.heroShootFaceTimer = 0.42;
       this.muzzleFlash = 0.12;
       this.chargeGlow = 0;
 
@@ -2657,14 +3308,56 @@
       return { isShotgun: false };
     },
 
-    // Wrong keystroke, wrong Mode 4 card, or Skip -> Rush penalty!
-    onWrongInput() {
-      if (!this.running || this.paused || this.gameOver) return;
-      if (this.freezeTimer > 0) return; // Frozen zombies stay immobilized
-      this.rushTimer = 0.95;
-      this.shakeTime = 0.2;
-      if (!this.tutorialMode && this.zombies.length === 0 && !this.boss && this.stageSpawnQueue.length > 0) {
-        this.spawnNextStageEnemy();
+    // Wrong keystroke, wrong Mode 4 card, or Skip -> Difficulty-aware Rush penalty!
+    onWrongInput(opts = {}) {
+      if (!this.running || this.paused || this.gameOver || this.stageIntroHold) return;
+      const diff = this.difficultyConfig || DEFAULT_DIFFICULTY_CONFIG;
+      const consecutiveWrong = opts.consecutiveWrong || 1;
+      const extraSpawn = opts.extraSpawn || 0;
+
+      if (this.freezeTimer > 0) {
+        if (diff.freezeWrongPenaltySec > 0) {
+          this.freezeTimer = Math.max(0, this.freezeTimer - diff.freezeWrongPenaltySec);
+          const m = this.getLayoutMetrics();
+          this.floatingTexts.push({
+            x: m.W * 0.5,
+            y: m.roadTop + 42,
+            text: `❄️ -${diff.freezeWrongPenaltySec}s`,
+            color: "#fca5a5",
+            life: 0.75
+          });
+          this.emitHud();
+        }
+        return;
+      }
+
+      const surgeBonus =
+        diff.consecutiveWrongPenaltyCount > 0 && consecutiveWrong >= diff.consecutiveWrongPenaltyCount
+          ? 0.45
+          : 0;
+      this.rushTimer = Math.max(this.rushTimer, (diff.rushDuration || 0.95) + surgeBonus);
+      this.shakeTime = Math.max(this.shakeTime, 0.2);
+
+      if (!this.tutorialMode && !this.boss) {
+        if (this.zombies.length === 0 && this.stageSpawnQueue.length > 0) {
+          this.spawnNextStageEnemy();
+        }
+        // Extra reinforcement on Hard skip or 3x consecutive mistakes
+        let spawnsToRun = extraSpawn;
+        if (
+          diff.consecutiveWrongPenaltyCount > 0 &&
+          consecutiveWrong > 0 &&
+          consecutiveWrong % diff.consecutiveWrongPenaltyCount === 0
+        ) {
+          spawnsToRun += 1;
+        }
+        for (let s = 0; s < spawnsToRun; s++) {
+          if (this.stageSpawnQueue.length > 0) {
+            this.spawnNextStageEnemy();
+          } else {
+            this.spawnZombie();
+          }
+        }
       }
     },
 
@@ -2734,6 +3427,26 @@
       return true;
     },
 
+    isStageTransitionPending() {
+      if (!this.running || this.tutorialMode || this.gameOver) return false;
+      if (this.stageIntroHold) return true;
+      if (this.boss) {
+        return Boolean(this.boss.defeated);
+      }
+      if (this.stageClearTimer > 0) return true;
+      if (this.stageSpawnQueue.length > 0) return false;
+      if (this.zombies.length === 0) return true;
+      // Check if in-flight lethal bullets will finish off every remaining zombie in this stage
+      if (this.bullets.length > 0) {
+        const allDoomed = this.zombies.every((z) => {
+          const incomingHits = this.bullets.filter((b) => !b.targetBoss && b.targetId === z.id).length;
+          return incomingHits >= (z.hp || 1);
+        });
+        if (allDoomed) return true;
+      }
+      return false;
+    },
+
     isTapFrenzyActive() {
       return Boolean(
         this.running &&
@@ -2768,6 +3481,7 @@
 
       if (hitZombie) {
         this.heroRecoil = 5.5;
+        this.heroShootFaceTimer = 0.28;
         this.muzzleFlash = 0.08;
         this.tapTracers.push({
           x1: gunX,
@@ -2802,6 +3516,7 @@
 
       if (hitBoss) {
         this.heroRecoil = 5.0;
+        this.heroShootFaceTimer = 0.28;
         this.muzzleFlash = 0.08;
         this.tapTracers.push({
           x1: gunX,
@@ -2826,6 +3541,7 @@
 
       // 3. Missed shot on empty road -> snappy visual tracer & tiny dust puff
       this.heroRecoil = 4.0;
+      this.heroShootFaceTimer = 0.22;
       this.muzzleFlash = 0.06;
       this.tapTracers.push({
         x1: gunX,
@@ -2977,14 +3693,18 @@
     },
 
     maybeSpawnSupplyDrop(x, y) {
-      if (this.tutorialMode || this.gameOver || this.waitingCountdown) return;
+      if (this.tutorialMode || this.gameOver || this.waitingCountdown || this.stageIntroHold) return;
       if (this.supplyDrops.length >= 2) return;
       if (Math.random() >= this.SUPPLY_DROP_CHANCE) return;
 
-      // Smart weighted pool: only roll "heal" when player is missing HP so drops are never wasted
+      const diff = this.difficultyConfig || DEFAULT_DIFFICULTY_CONFIG;
+      // Smart weighted pool: only roll "heal" when player is missing HP and difficulty permits healing
       const pool = ["shotgun", "freeze", "missile"];
-      if (this.hp < this.maxHp) {
-        pool.push("heal");
+      if (this.hp < this.maxHp && diff.allowHealDrop !== false) {
+        const healSlots = Math.max(1, Math.round(diff.healWeight || 1));
+        for (let i = 0; i < healSlots; i++) {
+          pool.push("heal");
+        }
       }
       const kind = pool[Math.floor(Math.random() * pool.length)];
       this.spawnSupplyDrop(kind, x, y);
@@ -3083,10 +3803,13 @@
             r: 2.2 + Math.random() * 2.4
           });
         }
+        const freezeSecsLabel = Number.isInteger(this.FREEZE_DURATION)
+          ? String(this.FREEZE_DURATION)
+          : this.FREEZE_DURATION.toFixed(1);
         this.floatingTexts.push({
           x: m.W * 0.52,
           y: m.roadTop + 42,
-          text: "❄️ 全场冰冻 5 秒!",
+          text: `❄️ 全场冰冻 ${freezeSecsLabel} 秒!`,
           color: "#67e8f9",
           life: 1.25
         });
@@ -3197,6 +3920,7 @@
         this.rushTimer = Math.max(0, this.rushTimer - dt);
       }
       if (this.heroRecoil > 0) this.heroRecoil = Math.max(0, this.heroRecoil - dt * 44);
+      if (this.heroShootFaceTimer > 0) this.heroShootFaceTimer = Math.max(0, this.heroShootFaceTimer - dt);
       if (this.muzzleFlash > 0) this.muzzleFlash = Math.max(0, this.muzzleFlash - dt);
       if (this.chargeGlow > 0) this.chargeGlow = Math.max(0, this.chargeGlow - dt);
       if (this.heroHitFlash > 0) this.heroHitFlash = Math.max(0, this.heroHitFlash - dt);
@@ -3205,11 +3929,11 @@
       if (this.waveBannerTimer > 0) this.waveBannerTimer = Math.max(0, this.waveBannerTimer - dt);
 
       let buffHudDirty = false;
-      if (this.shotgunTimer > 0 && !this.waitingCountdown) {
+      if (this.shotgunTimer > 0 && !this.waitingCountdown && !this.stageIntroHold) {
         this.shotgunTimer = Math.max(0, this.shotgunTimer - dt);
         buffHudDirty = true;
       }
-      if (this.freezeTimer > 0 && !this.waitingCountdown) {
+      if (this.freezeTimer > 0 && !this.waitingCountdown && !this.stageIntroHold) {
         this.freezeTimer = Math.max(0, this.freezeTimer - dt);
         buffHudDirty = true;
       }
@@ -3221,7 +3945,7 @@
         if (this.freezeWaveR > m.W * 1.15) this.freezeWaveR = 0;
       }
 
-      if (this.waitingCountdown) {
+      if (this.waitingCountdown || this.stageIntroHold) {
         return;
       }
 
@@ -3272,7 +3996,7 @@
               boss.x += 135 * dt;
             }
             if (boss.defeatTimer <= 0) {
-              this.setupStage(this.stage + 1, { showBanner: true, spawnImmediately: true });
+              this.setupStage(this.stage + 1, { showBanner: true, spawnImmediately: true, triggerIntro: true });
             }
           } else {
             if (!boss.enterDone) {
@@ -3352,25 +4076,32 @@
           }
         } else {
           // Normal Stage Spawn Queue & Stage Clear Transition
+          const diff = this.difficultyConfig || DEFAULT_DIFFICULTY_CONFIG;
           if (this.stageClearTimer > 0) {
             this.stageClearTimer -= dt;
             if (this.stageClearTimer <= 0) {
-              this.setupStage(this.stage + 1, { showBanner: true, spawnImmediately: true });
+              this.setupStage(this.stage + 1, { showBanner: true, spawnImmediately: true, triggerIntro: true });
             }
           } else if (this.stageSpawnQueue.length > 0) {
-            const maxOnScreen = Math.min(8, 3 + Math.ceil(this.stage * 0.55));
-            const spawnInterval = Math.max(1.35, 2.75 - (this.stage - 1) * 0.14);
+            const maxOnScreen = Math.max(
+              3,
+              Math.min(10, 3 + Math.ceil(this.stage * 0.55) + (diff.maxOnScreenBonus || 0))
+            );
+            const spawnInterval = Math.max(
+              diff.spawnIntervalMin || 1.35,
+              (diff.spawnIntervalBase || 2.75) - (this.stage - 1) * 0.14
+            );
             this.spawnCooldown -= dt;
             if (this.spawnCooldown <= 0 && this.zombies.length < maxOnScreen) {
               this.spawnNextStageEnemy();
               this.spawnCooldown = spawnInterval;
             }
           } else if (this.zombies.length === 0) {
-            // Stage completely cleared! Give a brief breather before launching the next stage
-            this.stageClearTimer = 1.55;
+            // Stage completely cleared! Brief 0.28s KO pop, then immediately show the next Stage Intro Banner
+            this.stageClearTimer = 0.28;
             this.waveBannerIsBoss = false;
-            this.waveBannerText = `🎉 第 ${this.stage} 关通关!`;
-            this.waveBannerTimer = 1.5;
+            this.waveBannerText = `🎉 STAGE ${this.stage} CLEAR!`;
+            this.waveBannerTimer = 0.5;
             this.emitHud();
           }
         }
@@ -3386,7 +4117,9 @@
         }
 
         // Update zombies (frozen = completely immobilized!)
-        const speedMult = isFrozen ? 0 : this.rushTimer > 0 ? 3.4 : 1.0;
+        const activeDiff = this.difficultyConfig || DEFAULT_DIFFICULTY_CONFIG;
+        const rushMult = activeDiff.rushSpeedMult || 3.2;
+        const speedMult = isFrozen ? 0 : this.rushTimer > 0 ? rushMult : 1.0;
         for (let i = this.zombies.length - 1; i >= 0; i--) {
           const z = this.zombies[i];
           z.isTargeted = z.id === nearestId;
@@ -3428,7 +4161,15 @@
               }
 
               if (this.hp <= 0) {
+                this.shakeTime = 0;
                 this.gameOver = true;
+                this.running = false;
+                if (this.rafId) {
+                  cancelAnimationFrame(this.rafId);
+                  this.rafId = null;
+                }
+                // Draw one clean, steady final frame before showing the Game Over modal
+                this.render();
                 if (typeof this.callbacks.onGameOver === "function") {
                   this.callbacks.onGameOver({
                     kills: this.kills,
@@ -3681,74 +4422,326 @@
       }
     },
 
+    // Smooth horizontal-slice seawater motion (NO white waves/foam — pure fluid turquoise current!)
+    drawFlowingWaterBand(ctx, srcCanvas, periodW, srcH, dstX, dstY, dstW, dstH, options) {
+      if (!srcCanvas || dstH <= 0 || dstW <= 0) return;
+      const {
+        minSpeed = 12,
+        maxSpeed = 30,
+        minSway = 2,
+        maxSway = 5,
+        sliceCount = 24,
+        phaseOffset = 0,
+        sheenAlpha = 0.055
+      } = options || {};
+
+      const t = this.time;
+      const steps = Math.max(10, Math.min(36, Math.round(sliceCount)));
+      const srcSliceH = srcH / steps;
+      const dstSliceH = dstH / steps;
+      // Match natural horizontal scale of the painted background (no horizontal stretching!)
+      const visibleSrcW = Math.min(
+        srcCanvas.width - 1,
+        typeof options?.visibleSrcW === "number" ? options.visibleSrcW : Math.min(periodW, dstW * 1.6)
+      );
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(dstX, dstY, dstW, dstH + 1);
+      ctx.clip();
+
+      for (let i = 0; i < steps; i++) {
+        const d = steps > 1 ? i / (steps - 1) : 0.5; // 0 = far, 1 = near
+        const speed = minSpeed + (maxSpeed - minSpeed) * Math.pow(d, 1.2);
+        const swayAmp = minSway + (maxSway - minSway) * d;
+        const sway =
+          Math.sin(t * 1.35 + d * 7.2 + phaseOffset) * swayAmp +
+          Math.cos(t * 0.85 - d * 4.5 + phaseOffset) * (swayAmp * 0.45);
+        const rawOffset = (t * speed + sway) % periodW;
+        const offsetX = rawOffset < 0 ? rawOffset + periodW : rawOffset;
+
+        const sy = i * srcSliceH;
+        const dy = dstY + i * dstSliceH;
+        const dh = dstSliceH + 0.9; // Tiny overlap eliminates subpixel hairline gaps
+
+        // Wrap seamlessly if visibleSrcW crosses periodW boundary
+        if (offsetX + visibleSrcW <= srcCanvas.width) {
+          ctx.drawImage(srcCanvas, offsetX, sy, visibleSrcW, srcSliceH, dstX, dy, dstW, dh);
+        } else {
+          const firstW = srcCanvas.width - offsetX;
+          const remainW = visibleSrcW - firstW;
+          const firstDstW = (firstW / visibleSrcW) * dstW;
+          ctx.drawImage(srcCanvas, offsetX, sy, firstW, srcSliceH, dstX, dy, firstDstW + 0.5, dh);
+          ctx.drawImage(srcCanvas, 0, sy, remainW, srcSliceH, dstX + firstDstW, dy, dstW - firstDstW + 0.5, dh);
+        }
+      }
+
+      // Subtle drifting aqua tonal sheen (pure blue-teal current glint, strictly NO white waves!)
+      if (sheenAlpha > 0) {
+        for (let b = 0; b < 3; b++) {
+          const bandY = dstY + dstH * (0.22 + b * 0.28) + Math.sin(t * 0.9 + b * 2.1 + phaseOffset) * 4;
+          const bandH = Math.max(8, dstH * 0.16);
+          const grad = ctx.createLinearGradient(0, bandY - bandH / 2, 0, bandY + bandH / 2);
+          grad.addColorStop(0, "rgba(56, 189, 248, 0)");
+          grad.addColorStop(0.5, `rgba(56, 189, 248, ${sheenAlpha})`);
+          grad.addColorStop(1, "rgba(56, 189, 248, 0)");
+          ctx.fillStyle = grad;
+          ctx.fillRect(dstX, bandY - bandH / 2, dstW, bandH);
+        }
+      }
+
+      ctx.restore();
+    },
+
+    // Expand painted asphalt road cleanly while keeping painted yellow center dashes 1:1 crisp (zero chunkiness!)
+    drawExpandedRoadBand(ctx, img, cropX, desiredImgSpanW, bg, roadTop, roadBottom, W) {
+      const ih = img.naturalHeight;
+      const srcRoadTopY = Math.round(bg.roadTopNorm * ih);
+      const srcRoadBotY = Math.round(bg.roadBottomNorm * ih);
+      const dstRoadH = Math.max(20, roadBottom - roadTop);
+
+      if (
+        typeof bg.dashTopNorm === "number" &&
+        typeof bg.dashBottomNorm === "number" &&
+        bg.dashTopNorm > bg.roadTopNorm + 0.01 &&
+        bg.dashBottomNorm < bg.roadBottomNorm - 0.01
+      ) {
+        const srcDashTopY = Math.round(bg.dashTopNorm * ih);
+        const srcDashBotY = Math.round(bg.dashBottomNorm * ih);
+        const dashSrcH = Math.max(4, srcDashBotY - srcDashTopY);
+        // Preserve natural 1:1 aspect ratio of the painted yellow dashes relative to horizontal scale
+        const natScaleX = W / Math.max(1, desiredImgSpanW);
+        const dashDstH = Math.max(6, Math.min(dstRoadH * 0.22, Math.round(dashSrcH * natScaleX)));
+        const dashDstTop = Math.round(roadTop + (dstRoadH - dashDstH) * 0.5);
+        const dashDstBot = dashDstTop + dashDstH;
+
+        // Upper asphalt lane
+        ctx.drawImage(
+          img,
+          cropX,
+          srcRoadTopY,
+          desiredImgSpanW,
+          Math.max(2, srcDashTopY - srcRoadTopY),
+          0,
+          roadTop,
+          W,
+          dashDstTop - roadTop + 1
+        );
+        // Crisp 1:1 painted yellow center line strip
+        ctx.drawImage(
+          img,
+          cropX,
+          srcDashTopY,
+          desiredImgSpanW,
+          dashSrcH,
+          0,
+          dashDstTop,
+          W,
+          dashDstH + 1
+        );
+        // Lower asphalt lane
+        ctx.drawImage(
+          img,
+          cropX,
+          srcDashBotY,
+          desiredImgSpanW,
+          Math.max(2, srcRoadBotY - srcDashBotY),
+          0,
+          dashDstBot,
+          W,
+          roadBottom - dashDstBot + 1
+        );
+      } else {
+        ctx.drawImage(
+          img,
+          cropX,
+          srcRoadTopY,
+          desiredImgSpanW,
+          Math.max(2, srcRoadBotY - srcRoadTopY),
+          0,
+          roadTop,
+          W,
+          dstRoadH + 1
+        );
+      }
+    },
+
+    drawOceanBridgeBackground(ctx, m, bg, entry) {
+      const { W, H, roadTop, roadBottom } = m;
+      const img = entry.img;
+      const iw = img.naturalWidth;
+      const ih = img.naturalHeight;
+      const o = bg.ocean;
+
+      // Clean cropped vertical bands (lower ocean/pillars cropped off for a wide spacious bridge road!):
+      // [0 .. skyBotY] = Sunny Sky & Clouds
+      // [skyBotY .. upperRailY] = Smoothly Flowing Turquoise Seawater (NO white waves/foam!)
+      // [upperRailY .. roadTop] = Top Silver Bridge Guardrail
+      // [roadTop .. roadBottom] = Spacious Wide Bridge Asphalt Road (1:1 crisp yellow dashes)
+      // [roadBottom .. H] = Crisp Bottom Silver Guardrail + Concrete Bridge Deck Lip
+      const topSrcSpan = bg.roadTopNorm - bg.cropTopNorm;
+      const skyBotY = Math.round(((o.horizonNorm - bg.cropTopNorm) / topSrcSpan) * roadTop);
+      const upperRailY = Math.round(((o.upperWaterEndNorm - bg.cropTopNorm) / topSrcSpan) * roadTop);
+
+      // Horizontal crop for narrow screens so bridge proportions stay natural
+      const desiredImgSpanW = Math.min(iw, Math.max(iw * 0.56, iw * Math.min(1, W / (H * 1.65))));
+      const cropX = Math.round((iw - desiredImgSpanW) * 0.5);
+
+      // 1. Static Blue Sky + Sun + Clouds (0 .. skyBotY)
+      const skySrcY = Math.round(bg.cropTopNorm * ih);
+      const skySrcH = Math.max(2, Math.round((o.horizonNorm - bg.cropTopNorm) * ih));
+      if (skyBotY > 0) {
+        ctx.drawImage(img, cropX, skySrcY, desiredImgSpanW, skySrcH, 0, 0, W, skyBotY + 1);
+      }
+
+      // 2. Upper Flowing Turquoise Seawater (skyBotY .. upperRailY) — pure current motion, NO white waves!
+      if (entry.oceanCache && upperRailY > skyBotY) {
+        this.drawFlowingWaterBand(
+          ctx,
+          entry.oceanCache.upperCanvas,
+          entry.oceanCache.upperPeriodW,
+          entry.oceanCache.upperSrcH,
+          0,
+          skyBotY,
+          W,
+          upperRailY - skyBotY,
+          {
+            minSpeed: 12,
+            maxSpeed: 32,
+            minSway: 2.0,
+            maxSway: 5.0,
+            sliceCount: 24,
+            phaseOffset: 0.4,
+            sheenAlpha: 0.055,
+            visibleSrcW: desiredImgSpanW
+          }
+        );
+      } else if (upperRailY > skyBotY) {
+        ctx.drawImage(
+          img,
+          cropX,
+          Math.round(o.horizonNorm * ih),
+          desiredImgSpanW,
+          Math.round((o.upperWaterEndNorm - o.horizonNorm) * ih),
+          0,
+          skyBotY,
+          W,
+          upperRailY - skyBotY + 1
+        );
+      }
+
+      // 3. Top Silver Guardrail (upperRailY .. roadTop)
+      ctx.drawImage(
+        img,
+        cropX,
+        Math.round(o.upperWaterEndNorm * ih),
+        desiredImgSpanW,
+        Math.max(2, Math.round((bg.roadTopNorm - o.upperWaterEndNorm) * ih)),
+        0,
+        upperRailY - 1,
+        W,
+        roadTop - upperRailY + 2
+      );
+
+      // 4. Wide Spacious Asphalt Bridge Road (roadTop .. roadBottom)
+      this.drawExpandedRoadBand(ctx, img, cropX, desiredImgSpanW, bg, roadTop, roadBottom, W);
+
+      // 5. Crisp Bottom Silver Guardrail + Concrete Bridge Lip (roadBottom .. H)
+      const botSrcY = Math.round(bg.roadBottomNorm * ih);
+      const botSrcEndY = Math.round(bg.cropBottomNorm * ih);
+      ctx.drawImage(
+        img,
+        cropX,
+        botSrcY,
+        desiredImgSpanW,
+        Math.max(2, botSrcEndY - botSrcY),
+        0,
+        roadBottom,
+        W,
+        H - roadBottom + 1
+      );
+    },
+
+    drawPaintedBattleBackground(ctx, m, bg, entry) {
+      const { W, H, roadTop, roadBottom } = m;
+      const img = entry.img;
+      const iw = img.naturalWidth;
+      const ih = img.naturalHeight;
+
+      if (bg.animatedOcean && bg.ocean) {
+        this.drawOceanBridgeBackground(ctx, m, bg, entry);
+        return;
+      }
+
+      // Aspect-friendly horizontal window (full panorama on desktop; centered crop on narrow mobile)
+      const desiredImgSpanW = Math.min(iw, Math.max(iw * 0.56, iw * Math.min(1, W / (H * 1.65))));
+      const cropX = Math.round((iw - desiredImgSpanW) * 0.5);
+
+      const srcTopY = Math.round(bg.cropTopNorm * ih);
+      const srcRoadTopY = Math.round(bg.roadTopNorm * ih);
+      const srcRoadBotY = Math.round(bg.roadBottomNorm * ih);
+      const srcBotY = Math.round(bg.cropBottomNorm * ih);
+
+      // Band 1: Upper Scenery (Sky / Shops / Mountains / Snow Pines / Dunes) — crisp & un-squished
+      ctx.drawImage(
+        img,
+        cropX,
+        srcTopY,
+        desiredImgSpanW,
+        Math.max(2, srcRoadTopY - srcTopY),
+        0,
+        0,
+        W,
+        roadTop + 1
+      );
+
+      // Band 2: Spacious Wide Asphalt Road (1:1 crisp yellow center dashes)
+      this.drawExpandedRoadBand(ctx, img, cropX, desiredImgSpanW, bg, roadTop, roadBottom, W);
+
+      // Band 3: Slim Bottom Edge (curb / guardrail / snowbank / sand shoulder)
+      ctx.drawImage(
+        img,
+        cropX,
+        srcRoadBotY,
+        desiredImgSpanW,
+        Math.max(2, srcBotY - srcRoadBotY),
+        0,
+        roadBottom,
+        W,
+        H - roadBottom + 1
+      );
+    },
+
     drawBackground(ctx, m) {
-      const { W, H, topLawnH, curbH, roadTop, roadBottom, defenseX } = m;
+      const { W, H, topLawnH, curbH, roadTop, roadBottom, defenseX, battleBg } = m;
+      const bgEntry = battleBg ? getBattleBgEntry(battleBg) : null;
 
-      // Top Green Lawn with subtle Survivor.io stripe pattern
-      ctx.fillStyle = "#4d7c3f";
-      ctx.fillRect(0, 0, W, topLawnH);
-      ctx.fillStyle = "#568a46";
-      const stripeW = 48;
-      for (let gx = 0; gx < W; gx += stripeW) {
-        ctx.fillRect(gx, 0, stripeW / 2, topLawnH);
+      if (bgEntry && bgEntry.loaded && bgEntry.img.naturalWidth > 0) {
+        this.drawPaintedBattleBackground(ctx, m, battleBg, bgEntry);
+      } else {
+        // Fallback procedural road while background image warms up on first frame
+        ctx.fillStyle = "#4d7c3f";
+        ctx.fillRect(0, 0, W, topLawnH);
+        ctx.fillStyle = "#cbd5e1";
+        ctx.fillRect(0, topLawnH, W, curbH);
+        ctx.fillStyle = "#475569";
+        ctx.fillRect(0, roadTop, W, roadBottom - roadTop);
+        const centerY = roadTop + (roadBottom - roadTop) * 0.5;
+        ctx.fillStyle = "rgba(254, 240, 138, 0.52)";
+        for (let dx = defenseX + 24; dx < W; dx += 54) {
+          ctx.fillRect(dx, centerY - 2.5, 28, 5);
+        }
+        ctx.fillStyle = "#94a3b8";
+        ctx.fillRect(0, roadBottom, W, 8);
+        ctx.fillStyle = "#3f6234";
+        ctx.fillRect(0, roadBottom + 8, W, H - roadBottom - 8);
       }
 
-      // Cute stylized cartoon bushes along the top lawn edge (clean merged silhouette)
-      for (let bx = 76; bx < W - 40; bx += 180) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(bx, topLawnH - 2, 13, Math.PI, 0);
-        ctx.arc(bx + 15, topLawnH - 2, 10, Math.PI, 0);
-        ctx.closePath();
-        ctx.fillStyle = "#3a632e";
-        ctx.fill();
-
-        // Outer border arc without inner crossing line
-        ctx.strokeStyle = "#18181b";
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.arc(bx, topLawnH - 2, 13, Math.PI, -0.25);
-        ctx.arc(bx + 15, topLawnH - 2, 10, Math.PI + 0.35, 0);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // Sidewalk Curb
-      ctx.fillStyle = "#cbd5e1";
-      ctx.fillRect(0, topLawnH, W, curbH);
-      ctx.fillStyle = "#64748b";
-      ctx.fillRect(0, roadTop - 3, W, 3);
-
-      // Asphalt Road
-      ctx.fillStyle = "#475569";
-      ctx.fillRect(0, roadTop, W, roadBottom - roadTop);
-
-      // Subtle Urban Tile Grid
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.055)";
-      ctx.lineWidth = 2;
-      for (let rx = 0; rx < W; rx += 58) {
-        ctx.beginPath();
-        ctx.moveTo(rx, roadTop);
-        ctx.lineTo(rx, roadBottom);
-        ctx.stroke();
-      }
-
-      // Dashed Yellow Road Center Line
-      const centerY = roadTop + (roadBottom - roadTop) * 0.5;
-      ctx.fillStyle = "rgba(254, 240, 138, 0.52)";
-      for (let dx = defenseX + 24; dx < W; dx += 54) {
-        ctx.fillRect(dx, centerY - 2.5, 28, 5);
-      }
-
-      // Bottom Curb & Grass Strip
-      ctx.fillStyle = "#94a3b8";
-      ctx.fillRect(0, roadBottom, W, 8);
-      ctx.fillStyle = "#3f6234";
-      ctx.fillRect(0, roadBottom + 8, W, H - roadBottom - 8);
-
-      // Left Defense Hazard Line (Yellow/Black Caution Stripes)
+      // Left Defense Hazard Line (Yellow/Black Caution Stripes cleanly painted onto the asphalt road)
       const stripW = 12;
       ctx.save();
+      ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+      ctx.fillRect(defenseX + 2, roadTop + 2, stripW, roadBottom - roadTop);
       ctx.beginPath();
       ctx.rect(defenseX, roadTop, stripW, roadBottom - roadTop);
       ctx.clip();
@@ -3788,7 +4781,7 @@
       const m = this.getLayoutMetrics();
 
       ctx.save();
-      if (this.shakeTime > 0) {
+      if (this.shakeTime > 0 && !this.paused && !this.gameOver) {
         const mag = 6 * (this.shakeTime / 0.25);
         ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
       }
@@ -3847,7 +4840,9 @@
               healGlow: this.healGlow,
               hasShotgun: this.shotgunTimer > 0,
               aimAngle,
-              customAvatarImg: this.customAvatarImg
+              shootFace: this.heroShootFaceTimer > 0,
+              customAvatarImg: this.customAvatarImg,
+              characterParts: this.characterParts
             });
             ctx.restore();
           }
@@ -4070,7 +5065,7 @@
     },
 
     loop(ts) {
-      if (!this.running) {
+      if (!this.running || this.paused || this.gameOver) {
         this.rafId = null;
         return;
       }
@@ -4078,6 +5073,10 @@
       this.lastTs = ts;
 
       this.update(dt);
+      if (!this.running || this.paused || this.gameOver) {
+        this.rafId = null;
+        return;
+      }
       this.render();
 
       this.rafId = requestAnimationFrame((nextTs) => this.loop(nextTs));
@@ -4252,7 +5251,7 @@
       const scale = m.entityScale;
       const r = 13.5 * scale;
       const spacing = r * 2.6;
-      const baseY = Math.max(46, m.heroY - 52 * scale);
+      const baseY = Math.max(46, m.heroY - 56 * scale);
       const centerX =
         activeTimers.length === 1
           ? m.heroX
@@ -4336,7 +5335,7 @@
       });
     },
 
-    drawHeroPortrait(canvasEl, heroId, animTime = 0, showWeapon = false) {
+    drawHeroPortrait(canvasEl, heroId, animTime = 0, showWeapon = false, characterPartsOverride = undefined, extraOpts = null) {
       if (!canvasEl) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const cssW = canvasEl.clientWidth || canvasEl.width || 48;
@@ -4349,15 +5348,22 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, cssW, cssH);
 
-      const scale = Math.min(cssW, cssH) / 68;
+      const opts = extraOpts && typeof extraOpts === "object" ? extraOpts : {};
+      const resolvedParts =
+        characterPartsOverride !== undefined ? characterPartsOverride : this.characterParts;
+      const divisor = typeof opts.scaleDivisor === "number" ? opts.scaleDivisor : 76;
+      const yAnchor = typeof opts.yAnchor === "number" ? opts.yAnchor : 0.6;
+      const showShadow = opts.showShadow !== undefined ? Boolean(opts.showShadow) : true;
+      const scale = Math.min(cssW, cssH) / divisor;
       ctx.save();
-      ctx.translate(cssW / 2, cssH * 0.56);
+      ctx.translate(showWeapon ? cssW * 0.45 : cssW * 0.5, cssH * yAnchor);
       drawHeroSprite(ctx, heroId, {
         time: animTime,
         scale,
         showWeapon,
-        showShadow: true,
-        customAvatarImg: this.customAvatarImg
+        showShadow,
+        customAvatarImg: characterPartsOverride !== undefined ? null : this.customAvatarImg,
+        characterParts: resolvedParts
       });
       ctx.restore();
     }

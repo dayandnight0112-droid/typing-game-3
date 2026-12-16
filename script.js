@@ -37,7 +37,153 @@ const TUTORIAL_STORAGE_KEY = "word_survivor_tutorial_v2_done";
 const TUTORIAL_TOTAL_STEPS = 5;
 const TUTORIAL_RUSH_STEP = 2;
 const TUTORIAL_PRACTICE_STEP = 4;
-const MAX_SKIPS_PER_RUN = 5;
+const ORIGINAL_COUNTDOWN_MS = 5 * 60 * 1000; // 5-minute countdown for Original Mode
+const CHARACTER_STORAGE_KEY = "word_survivor_character_v1";
+const DIFFICULTY_STORAGE_KEY = "word_survivor_difficulty_v1";
+
+// Custom Zombie Head SVG Badges for Difficulty Levels:
+// Easy = Normal Zombie | Normal = Buckethead (铁桶僵尸) | Hard = Boss Zombie (巨首尸王/Boss)
+const ZOMBIE_HEAD_SVGS = {
+  easy: `<svg class="zombie-head-icon" viewBox="0 0 36 36" width="22" height="22" aria-hidden="true">
+    <rect x="5" y="7" width="26" height="23" rx="8" fill="#84cc16" stroke="#18181b" stroke-width="2.8" />
+    <circle cx="13" cy="17.5" r="3.4" fill="#fef08a" stroke="#18181b" stroke-width="2" />
+    <circle cx="23" cy="17.5" r="3.4" fill="#fef08a" stroke="#18181b" stroke-width="2" />
+    <circle cx="12.2" cy="17.5" r="1.4" fill="#18181b" />
+    <circle cx="22.2" cy="17.5" r="1.4" fill="#18181b" />
+    <path d="M13 24.5h10" stroke="#18181b" stroke-width="2.4" stroke-linecap="round" />
+  </svg>`,
+  normal: `<svg class="zombie-head-icon" viewBox="0 0 36 36" width="22" height="22" aria-hidden="true">
+    <rect x="6" y="13" width="24" height="18" rx="7" fill="#84cc16" stroke="#18181b" stroke-width="2.6" />
+    <circle cx="13.5" cy="21" r="2.9" fill="#fef08a" stroke="#18181b" stroke-width="1.8" />
+    <circle cx="22.5" cy="21" r="2.9" fill="#fef08a" stroke="#18181b" stroke-width="1.8" />
+    <circle cx="13" cy="21" r="1.2" fill="#18181b" />
+    <circle cx="22" cy="21" r="1.2" fill="#18181b" />
+    <path d="M14 26.8h8" stroke="#18181b" stroke-width="2.2" stroke-linecap="round" />
+    <path d="M7.5 16.5L10.5 4.5h15l3 12z" fill="#cbd5e1" stroke="#18181b" stroke-width="2.6" stroke-linejoin="round" />
+    <path d="M10.5 4.5h5l-1.5 12h-6.5z" fill="#f1f5f9" opacity="0.65" />
+    <path d="M21 4.5h4.5l3 12h-5z" fill="#94a3b8" opacity="0.7" />
+    <path d="M7.5 16.5L10.5 4.5h15l3 12z" fill="none" stroke="#18181b" stroke-width="2.6" stroke-linejoin="round" />
+    <rect x="5" y="14.5" width="26" height="4" rx="2" fill="#94a3b8" stroke="#18181b" stroke-width="2.2" />
+    <path d="M9 12.5Q18 19.5 27 12.5" fill="none" stroke="#475569" stroke-width="1.8" stroke-linecap="round" />
+  </svg>`,
+  hard: `<svg class="zombie-head-icon" viewBox="0 0 36 36" width="22" height="22" aria-hidden="true">
+    <path d="M7 11L4 3.5l7.5 4.5L18 2.5l6.5 5.5L32 3.5L29 11z" fill="#dc2626" stroke="#18181b" stroke-width="2.2" stroke-linejoin="round" />
+    <rect x="5" y="9" width="26" height="23" rx="8" fill="#65a30d" stroke="#18181b" stroke-width="2.8" />
+    <path d="M10 15.5l6 2.2M26 15.5l-6 2.2" stroke="#18181b" stroke-width="2.4" stroke-linecap="round" />
+    <circle cx="13" cy="19.5" r="3.2" fill="#ef4444" stroke="#18181b" stroke-width="1.8" />
+    <circle cx="23" cy="19.5" r="3.2" fill="#ef4444" stroke="#18181b" stroke-width="1.8" />
+    <circle cx="12.6" cy="19.2" r="1.1" fill="#fef08a" />
+    <circle cx="22.6" cy="19.2" r="1.1" fill="#fef08a" />
+    <path d="M11 26.5h14l-1.5 3h-11z" fill="#450a0a" stroke="#18181b" stroke-width="1.8" stroke-linejoin="round" />
+    <path d="M13.5 26.5v2.2M18 26.5v2.4M22.5 26.5v2.2" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" />
+  </svg>`
+};
+
+const DIFFICULTY_ORDER = ["easy", "normal", "hard"];
+
+const DIFFICULTY_PRESETS = {
+  easy: {
+    id: "easy",
+    label: "简单",
+    fullLabel: "简单模式",
+    maxHp: 5,
+    freezeDuration: 6.0,
+    supplyDropChance: 0.22,
+    allowHealDrop: true,
+    healWeight: 2,
+    crossSecondsBase: 31.0,
+    crossSecondsMin: 17.0,
+    crossSecondsStep: 0.55,
+    spawnIntervalBase: 3.15,
+    spawnIntervalMin: 1.75,
+    maxOnScreenBonus: -1,
+    rushDuration: 0.65,
+    rushSpeedMult: 1.9,
+    freezeWrongPenaltySec: 0,
+    eliteStartStage: 5,
+    eliteScale: 0.5,
+    eliteHp: 1,
+    bossHpScale: 0.7,
+    consecutiveWrongPenaltyCount: 0,
+    skipLimit: 8,
+    skipCooldownMs: 1800,
+    skipTriggersRush: false,
+    skipExtraSpawn: 0,
+    scoreMultiplier: 1.0,
+    firstLetterHint: true,
+    stayInCoreVocab: true
+  },
+  normal: {
+    id: "normal",
+    label: "普通",
+    fullLabel: "普通模式",
+    maxHp: 3,
+    freezeDuration: 5.0,
+    supplyDropChance: 0.14,
+    allowHealDrop: true,
+    healWeight: 1,
+    crossSecondsBase: 25.5,
+    crossSecondsMin: 12.5,
+    crossSecondsStep: 0.72,
+    spawnIntervalBase: 2.75,
+    spawnIntervalMin: 1.35,
+    maxOnScreenBonus: 0,
+    rushDuration: 0.95,
+    rushSpeedMult: 3.2,
+    freezeWrongPenaltySec: 0.8,
+    eliteStartStage: 3,
+    eliteScale: 1.0,
+    eliteHp: 2,
+    bossHpScale: 1.0,
+    consecutiveWrongPenaltyCount: 0,
+    skipLimit: 5,
+    skipCooldownMs: 2200,
+    skipTriggersRush: true,
+    skipExtraSpawn: 0,
+    scoreMultiplier: 1.5,
+    firstLetterHint: false,
+    stayInCoreVocab: false
+  },
+  hard: {
+    id: "hard",
+    label: "困难",
+    fullLabel: "困难模式",
+    maxHp: 3,
+    freezeDuration: 4.0,
+    supplyDropChance: 0.10,
+    allowHealDrop: false,
+    healWeight: 0,
+    crossSecondsBase: 19.0,
+    crossSecondsMin: 10.0,
+    crossSecondsStep: 0.82,
+    spawnIntervalBase: 2.25,
+    spawnIntervalMin: 1.15,
+    maxOnScreenBonus: 1,
+    rushDuration: 1.15,
+    rushSpeedMult: 3.8,
+    freezeWrongPenaltySec: 1.2,
+    eliteStartStage: 2,
+    eliteScale: 1.35,
+    eliteHp: 2,
+    bossHpScale: 1.3,
+    consecutiveWrongPenaltyCount: 3,
+    skipLimit: 2,
+    skipCooldownMs: 2500,
+    skipTriggersRush: true,
+    skipExtraSpawn: 1,
+    scoreMultiplier: 2.5,
+    firstLetterHint: false,
+    stayInCoreVocab: false
+  }
+};
+
+function getZombieHeadSvg(diffId) {
+  return ZOMBIE_HEAD_SVGS[diffId] || ZOMBIE_HEAD_SVGS.normal;
+}
+
+function getActiveDifficultyConfig() {
+  return DIFFICULTY_PRESETS[state.difficulty] || DIFFICULTY_PRESETS.normal;
+}
 
 // Priority 1: Malaysia KSSR/KSSM/CEFR everyday vocabulary (897 curated words); Priority 2: remaining 100,000-word bank
 const MALAYSIA_CORE_POOL =
@@ -69,6 +215,7 @@ const MAX_HISTORY_RECORDS = 50;
 const state = {
   history: ["page-home"],
   visualMode: "game", // "original" (minimalist) | "game" (Survivor.io zombie game)
+  difficulty: "normal", // "easy" | "normal" | "hard"
   practiceTarget: "normal", // "normal" | "rewrite"
   currentMode: 1,
   volume: 0.8,
@@ -76,12 +223,13 @@ const state = {
   studentProfile: {
     studentId: null,
     name: "",
-    heroId: "goggles",
+    heroId: "tumbler_eduhero",
+    characterParts: null,
     avatarUrl: null
   },
   currentChunkId: 1, // 1 (easiest/most frequent) -> 20 (hardest)
   questionsAnsweredInChunk: 0,
-  totalAnsweredInRun: 0, // Drives smooth word-length ramp-up (<=4 -> <=5 -> 5-6 -> 6-8 -> full)
+  totalAnsweredInRun: 0, // Drives smooth word-length ramp-up
   vocabSource: "malaysia", // "malaysia" (Priority 1) -> "extended" (Priority 2: remaining 100k words)
   usedWordsInRun: new Set(),
   loadedChunks: {}, // chunkId -> Array of {en, zh}
@@ -93,6 +241,7 @@ const state = {
   typedChars: [],
   slotElements: [],
   isTransitioning: false,
+  pendingNextQuestionAfterStageIntro: false,
   mode4Options: [],
   // History & Rewrite Practice State
   historyTab: "rewrite", // "rewrite" | "records"
@@ -106,16 +255,22 @@ const state = {
   score: 0,
   streak: 0,
   maxStreak: 0,
+  bestKillsByDifficulty: { easy: 0, normal: 0, hard: 0 },
   bestKills: 0,
   runStartBestKills: 0,
   elapsedMs: 0,
   hadMistakeOnCurrent: false,
+  wrongCountOnCurrent: 0,
   missedWords: [],
   skipsUsed: 0,
+  lastSkipAt: 0,
   isPaused: false,
+  isQuitConfirmOpen: false,
   isCountingDown: false,
+  isStageBannerOpen: false,
   isTapFrenzy: false,
   isGameOver: false,
+  runSavedToHistory: false,
   // Tutorial State
   tutorialActive: false,
   tutorialStep: 0,
@@ -124,16 +279,27 @@ const state = {
 
 const sessionCompleteListeners = [];
 let countdownTimers = [];
+let nextQuestionTimerId = null;
 let playTimerInterval = null;
 let lastTimerTick = 0;
 
-// Restore saved BGM toggle preference
+// Restore saved BGM toggle & Difficulty preference
 try {
   const savedBgm = localStorage.getItem("word_survivor_bgm");
   if (savedBgm === "0") state.bgmEnabled = false;
+  const savedDiff = localStorage.getItem(DIFFICULTY_STORAGE_KEY);
+  if (savedDiff && DIFFICULTY_PRESETS[savedDiff]) {
+    state.difficulty = savedDiff;
+  }
 } catch (_) {}
 
-function getBestKillsStorageKey() {
+function getBestKillsStorageKey(diffId = state.difficulty) {
+  const sid = state.studentProfile.studentId ? String(state.studentProfile.studentId) : "guest";
+  const safeDiff = DIFFICULTY_PRESETS[diffId] ? diffId : "normal";
+  return `word_survivor_best_kills_${sid}_${safeDiff}`;
+}
+
+function getLegacyBestKillsStorageKey() {
   const sid = state.studentProfile.studentId ? String(state.studentProfile.studentId) : "guest";
   return `word_survivor_best_kills_${sid}`;
 }
@@ -289,31 +455,120 @@ function syncRewriteBanners() {
 }
 
 function loadBestKills(backendBest = 0) {
-  let stored = 0;
+  let legacyStored = 0;
   try {
-    stored = parseInt(localStorage.getItem(getBestKillsStorageKey()) || "0", 10) || 0;
+    legacyStored = parseInt(localStorage.getItem(getLegacyBestKillsStorageKey()) || "0", 10) || 0;
   } catch (_) {}
-  const incoming = Math.max(0, parseInt(backendBest, 10) || 0);
-  state.bestKills = Math.max(stored, incoming);
+
+  DIFFICULTY_ORDER.forEach((diffId) => {
+    let stored = 0;
+    try {
+      stored = parseInt(localStorage.getItem(getBestKillsStorageKey(diffId)) || "0", 10) || 0;
+    } catch (_) {}
+    let incoming = 0;
+    if (backendBest && typeof backendBest === "object") {
+      incoming = Math.max(0, parseInt(backendBest[diffId], 10) || 0);
+    } else if (diffId === "normal") {
+      incoming = Math.max(0, parseInt(backendBest, 10) || 0);
+    }
+    const migrated = diffId === "normal" ? Math.max(stored, legacyStored, incoming) : Math.max(stored, incoming);
+    state.bestKillsByDifficulty[diffId] = migrated;
+  });
+
+  state.bestKills = state.bestKillsByDifficulty[state.difficulty] || 0;
   syncBestKillsUI();
 }
 
-function updateBestKillsIfHigher(kills) {
+function updateBestKillsIfHigher(kills, diffId = state.difficulty) {
+  const safeDiff = DIFFICULTY_PRESETS[diffId] ? diffId : "normal";
   const k = Math.max(0, parseInt(kills, 10) || 0);
-  if (k > state.bestKills) {
-    state.bestKills = k;
+  if (k > (state.bestKillsByDifficulty[safeDiff] || 0)) {
+    state.bestKillsByDifficulty[safeDiff] = k;
     try {
-      localStorage.setItem(getBestKillsStorageKey(), String(k));
+      localStorage.setItem(getBestKillsStorageKey(safeDiff), String(k));
     } catch (_) {}
+    if (safeDiff === state.difficulty) {
+      state.bestKills = k;
+    }
     syncBestKillsUI();
   }
 }
 
+function hydrateStaticZombieIcons() {
+  document.querySelectorAll("[data-zombie-icon]").forEach((el) => {
+    const diffId = el.getAttribute("data-zombie-icon");
+    el.innerHTML = getZombieHeadSvg(diffId);
+  });
+}
+
+function setDifficulty(diffId) {
+  if (!DIFFICULTY_PRESETS[diffId]) return;
+  state.difficulty = diffId;
+  state.bestKills = state.bestKillsByDifficulty[diffId] || 0;
+  try {
+    localStorage.setItem(DIFFICULTY_STORAGE_KEY, diffId);
+  } catch (_) {}
+  syncDifficultyUI();
+  syncBestKillsUI();
+}
+
+function setBestKillsAccordionOpen(open) {
+  const acc = document.getElementById("best-kills-accordion");
+  const toggleBtn = document.getElementById("btn-best-kills-toggle");
+  const panel = document.getElementById("best-kills-panel");
+  if (!acc) return;
+  const isOpen = Boolean(open);
+  acc.classList.toggle("is-open", isOpen);
+  if (toggleBtn) toggleBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+  if (panel) panel.setAttribute("aria-hidden", isOpen ? "false" : "true");
+}
+
+function syncDifficultyUI() {
+  const cfg = getActiveDifficultyConfig();
+  const btns = document.querySelectorAll("#difficulty-selector .difficulty-btn");
+  btns.forEach((btn) => {
+    const isSelected = btn.dataset.difficulty === cfg.id;
+    btn.classList.toggle("active", isSelected);
+    btn.setAttribute("aria-checked", isSelected ? "true" : "false");
+  });
+
+  const hudDiffIcon = document.getElementById("hud-diff-icon");
+  if (hudDiffIcon) {
+    hudDiffIcon.innerHTML = getZombieHeadSvg(cfg.id);
+  }
+
+  document.querySelectorAll(".best-kills-row").forEach((row) => {
+    row.classList.toggle("is-active", row.dataset.difficulty === cfg.id);
+  });
+}
+
 function syncBestKillsUI() {
+  const cfg = getActiveDifficultyConfig();
+  state.bestKills = state.bestKillsByDifficulty[cfg.id] || 0;
+
   const homeBestEl = document.getElementById("home-best-kills-val");
   if (homeBestEl) {
     homeBestEl.textContent = String(state.bestKills);
   }
+  const activeIconEl = document.getElementById("best-kills-active-icon");
+  if (activeIconEl) {
+    activeIconEl.innerHTML = getZombieHeadSvg(cfg.id);
+  }
+  const activeLabelEl = document.getElementById("best-kills-active-label");
+  if (activeLabelEl) {
+    activeLabelEl.textContent = cfg.label;
+  }
+
+  DIFFICULTY_ORDER.forEach((diffId) => {
+    const el = document.getElementById(`best-kills-val-${diffId}`);
+    if (el) {
+      el.textContent = String(state.bestKillsByDifficulty[diffId] || 0);
+    }
+  });
+
+  document.querySelectorAll(".best-kills-row").forEach((row) => {
+    row.classList.toggle("is-active", row.dataset.difficulty === cfg.id);
+  });
 }
 
 function formatDuration(totalSeconds) {
@@ -323,23 +578,62 @@ function formatDuration(totalSeconds) {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+function loadSavedCharacterSelection() {
+  try {
+    const raw = localStorage.getItem(CHARACTER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function saveCharacterSelection() {
+  try {
+    localStorage.setItem(
+      CHARACTER_STORAGE_KEY,
+      JSON.stringify({
+        heroId: state.studentProfile.heroId,
+        characterParts: state.studentProfile.characterParts
+      })
+    );
+  } catch (_) {}
+}
+
 function applyStudentProfile(profile = {}) {
   if (!profile || typeof profile !== "object") return;
   if (profile.studentId !== undefined) state.studentProfile.studentId = profile.studentId;
   if (profile.name !== undefined) state.studentProfile.name = String(profile.name || "");
   if (profile.heroId && window.SurvivorEngine?.HERO_CATALOG.some((h) => h.id === profile.heroId)) {
     state.studentProfile.heroId = profile.heroId;
+    if (profile.characterParts === undefined && profile.characterLayers === undefined) {
+      state.studentProfile.characterParts = null;
+    }
+  }
+  if (profile.characterParts !== undefined) {
+    state.studentProfile.characterParts = profile.characterParts ? { ...profile.characterParts } : null;
+  }
+  if (Array.isArray(profile.characterLayers) && profile.characterLayers.length > 0) {
+    state.studentProfile.characterParts = {
+      ...(state.studentProfile.characterParts || {}),
+      layers: [...profile.characterLayers]
+    };
   }
   if (profile.avatarUrl !== undefined) {
     state.studentProfile.avatarUrl = profile.avatarUrl || null;
   }
 
   window.SurvivorEngine.setHero(state.studentProfile.heroId);
+  window.SurvivorEngine.setCharacterParts(state.studentProfile.characterParts);
   window.SurvivorEngine.setCustomAvatar(state.studentProfile.avatarUrl);
   loadBestKills(profile.bestKills || 0);
   loadHistoryAndRewrite();
   if (Array.isArray(profile.rewriteWords) && profile.rewriteWords.length > 0) {
     addWordsToRewriteQueue(profile.rewriteWords);
+  }
+  if (typeof renderCharacterSelector === "function") {
+    renderCharacterSelector();
   }
 
   const badgeEl = document.getElementById("home-student-badge");
@@ -349,7 +643,7 @@ function applyStudentProfile(profile = {}) {
     } else if (state.studentProfile.studentId) {
       badgeEl.textContent = `学员 #${state.studentProfile.studentId} · 专属角色已同步`;
     } else {
-      badgeEl.textContent = "英语听写特训";
+      badgeEl.textContent = "英语闯关游戏";
     }
   }
 }
@@ -439,13 +733,56 @@ window.DictationGame = {
     applyStudentProfile(profile);
   },
   getStudentProfile() {
-    return { ...state.studentProfile };
+    return {
+      ...state.studentProfile,
+      characterParts: state.studentProfile.characterParts ? { ...state.studentProfile.characterParts } : null
+    };
+  },
+  registerHero(heroDef) {
+    const ok = Boolean(window.SurvivorEngine && window.SurvivorEngine.registerHero(heroDef));
+    if (ok) renderCharacterSelector();
+    return ok;
+  },
+  registerCharacterPart(category, partDef) {
+    const ok = Boolean(window.SurvivorEngine && window.SurvivorEngine.registerCharacterPart(category, partDef));
+    if (ok) renderCharacterSelector();
+    return ok;
+  },
+  setCharacterParts(parts) {
+    state.studentProfile.characterParts = parts ? { ...parts } : null;
+    window.SurvivorEngine.setCharacterParts(state.studentProfile.characterParts);
+    saveCharacterSelection();
+    renderCharacterSelector();
+  },
+  getHeroCatalog() {
+    return window.SurvivorEngine ? window.SurvivorEngine.HERO_CATALOG.map((h) => ({ ...h })) : [];
+  },
+  getCharacterPartCatalog() {
+    return window.SurvivorEngine ? { ...window.SurvivorEngine.CHARACTER_PART_CATALOG } : {};
   },
   setVisualMode(mode) {
     if (mode === "original" || mode === "game") {
       state.visualMode = mode;
       syncVisualModeUI();
     }
+  },
+  setDifficulty(diffId) {
+    setDifficulty(diffId);
+  },
+  getDifficulty() {
+    return state.difficulty;
+  },
+  previewStageBanner(stageNumber = 1, durationMs = 2400) {
+    const s = Math.max(1, parseInt(stageNumber, 10) || 1);
+    const isBoss = s % 10 === 0;
+    const bossCfg = window.SurvivorEngine?.getBossConfigForStage
+      ? window.SurvivorEngine.getBossConfigForStage(s, getActiveDifficultyConfig())
+      : null;
+    showStageBanner(s, {
+      isBoss,
+      bossName: bossCfg ? bossCfg.name : null,
+      durationMs
+    });
   },
   onSessionComplete(callback) {
     if (typeof callback === "function") {
@@ -515,6 +852,17 @@ function getLetterLength(en) {
 
 function getStageWordLengthTier(stage) {
   const s = Math.max(1, Math.floor(stage || 1));
+  if (state.difficulty === "easy") {
+    if (s === 1) return { min: 3, max: 4, label: "简单 · 3-4字" };
+    if (s <= 4) return { min: 3, max: 5, label: "简单 · 3-5字" };
+    return { min: 3, max: 6, label: "简单 · 3-6字" };
+  }
+  if (state.difficulty === "hard") {
+    if (s === 1) return { min: 5, max: 6, label: "困难 · 5-6字" };
+    if (s <= 3) return { min: 5, max: 7, label: "困难 · 5-7字" };
+    if (s <= 6) return { min: 6, max: 8, label: "困难 · 6-8字" };
+    return { min: 6, max: 12, label: "困难 · 长词挑战" };
+  }
   if (s === 1) {
     return { min: 3, max: 4, label: "3-4字热身" };
   }
@@ -524,10 +872,20 @@ function getStageWordLengthTier(stage) {
   if (s <= 6) {
     return { min: 5, max: 6, label: "5-6字强化" };
   }
-  return { min: 3, max: 6, label: "3-6字随机" };
+  return { min: 4, max: 7, label: "4-7字综合" };
 }
 
 function getWordLengthTier(answeredCount) {
+  if (state.difficulty === "easy") {
+    if (answeredCount < 6) return { min: 2, max: 4, label: "简单 · 短词" };
+    if (answeredCount < 15) return { min: 3, max: 5, label: "简单 · 5字" };
+    return { min: 3, max: 6, label: "简单 · 6字内" };
+  }
+  if (state.difficulty === "hard") {
+    if (answeredCount < 8) return { min: 5, max: 6, label: "困难 · 5-6字" };
+    if (answeredCount < 18) return { min: 6, max: 8, label: "困难 · 长词" };
+    return { min: 6, max: 99, label: "困难 · 进阶词库" };
+  }
   if (answeredCount < 5) {
     return { min: 2, max: 4, label: "短词热身" };
   }
@@ -586,8 +944,23 @@ function pickProgressiveQuestion() {
     return chosen;
   }
 
-  // Priority 1b (Original Mode only): relax length slightly inside Malaysia core before extended bank
-  if (!isGameStageMode) {
+  // Priority 1b: In Easy mode stay strictly inside friendly Malaysia core vocab; in Original Mode relax length slightly
+  const diffCfg = getActiveDifficultyConfig();
+  if (diffCfg.stayInCoreVocab) {
+    myCandidates = MALAYSIA_CORE_POOL.filter(
+      (item) => !state.usedWordsInRun.has(item.en.toLowerCase()) && getLetterLength(item.en) <= 6
+    );
+    if (myCandidates.length === 0) {
+      state.usedWordsInRun.clear();
+      myCandidates = MALAYSIA_CORE_POOL.filter((item) => getLetterLength(item.en) <= 6);
+    }
+    if (myCandidates.length > 0) {
+      state.vocabSource = "malaysia";
+      const chosen = myCandidates[Math.floor(Math.random() * myCandidates.length)];
+      state.usedWordsInRun.add(chosen.en.toLowerCase());
+      return chosen;
+    }
+  } else if (!isGameStageMode) {
     myCandidates = MALAYSIA_CORE_POOL.filter(
       (item) => !state.usedWordsInRun.has(item.en.toLowerCase()) && getLetterLength(item.en) <= Math.max(tier.max + 2, 7)
     );
@@ -1263,10 +1636,12 @@ const BgmPlayer = {
   duckForSpeech(durationMs = 1800) {
     this.isDucked = true;
     this.updateVolume();
+    AmbientSfxPlayer.setDucked(true);
     clearTimeout(this.duckResetTimer);
     this.duckResetTimer = setTimeout(() => {
       this.isDucked = false;
       this.updateVolume();
+      AmbientSfxPlayer.setDucked(false);
     }, durationMs);
   },
 
@@ -1274,6 +1649,7 @@ const BgmPlayer = {
     clearTimeout(this.duckResetTimer);
     this.isDucked = false;
     this.updateVolume();
+    AmbientSfxPlayer.setDucked(false);
   },
 
   scheduleStep(step, t) {
@@ -1390,24 +1766,394 @@ const BgmPlayer = {
   }
 };
 
+// =========================================================================
+// Per-Background Ambient Soundscape Player (repeats naturally every 3–5s)
+// Syncs with active battlefield map & automatically ducks during TTS speech
+// =========================================================================
+const AmbientSfxPlayer = {
+  isPlaying: false,
+  sceneId: "highway",
+  timerId: null,
+  masterGain: null,
+  pinkNoiseBuffer: null,
+  isDucked: false,
+  cycleCount: 0,
+
+  ensureBus() {
+    ensureAudioContext();
+    if (!this.masterGain) {
+      this.masterGain = audioCtx.createGain();
+      this.masterGain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+      this.masterGain.connect(audioCtx.destination);
+    }
+    if (!this.pinkNoiseBuffer) {
+      // Reusable 3.6s smooth pink/brown-tinted noise buffer for waves & wind
+      const sr = audioCtx.sampleRate;
+      const len = Math.floor(sr * 3.6);
+      const buf = audioCtx.createBuffer(1, len, sr);
+      const data = buf.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < len; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + white * 0.0555179;
+        b1 = 0.99332 * b1 + white * 0.0750759;
+        b2 = 0.96900 * b2 + white * 0.1538520;
+        b3 = 0.86650 * b3 + white * 0.3104856;
+        b4 = 0.55000 * b4 + white * 0.5329522;
+        b5 = -0.7616 * b5 - white * 0.0168980;
+        data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+        b6 = white * 0.115926;
+      }
+      this.pinkNoiseBuffer = buf;
+    }
+  },
+
+  targetGainValue() {
+    if (state.volume <= 0 || !this.isPlaying) return 0.0001;
+    // Stay gently balanced below BGM & crystal clear behind TTS pronunciation
+    const base = state.volume * (state.bgmEnabled ? 0.28 : 0.36);
+    return this.isDucked ? base * 0.2 : base;
+  },
+
+  updateVolume() {
+    if (!this.masterGain || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    this.masterGain.gain.setTargetAtTime(this.targetGainValue(), now, 0.08);
+  },
+
+  setDucked(ducked) {
+    this.isDucked = Boolean(ducked);
+    this.updateVolume();
+  },
+
+  setScene(bgId) {
+    const normalized = bgId || "highway";
+    if (this.sceneId === normalized) return;
+    this.sceneId = normalized;
+    this.cycleCount = 0;
+    if (this.isPlaying) {
+      clearTimeout(this.timerId);
+      this.scheduleNext(550);
+    }
+  },
+
+  // 1. Ocean Bridge: gentle rolling ocean wave swell every 3–5s
+  playOceanWave(now) {
+    const dur = 2.75 + Math.random() * 0.45;
+    const src = audioCtx.createBufferSource();
+    src.buffer = this.pinkNoiseBuffer;
+    src.loop = true;
+
+    const lp = audioCtx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.Q.setValueAtTime(1.1, now);
+    lp.frequency.setValueAtTime(175, now);
+    lp.frequency.exponentialRampToValueAtTime(520 + Math.random() * 90, now + dur * 0.36);
+    lp.frequency.exponentialRampToValueAtTime(165, now + dur);
+
+    const waveGain = audioCtx.createGain();
+    waveGain.gain.setValueAtTime(0.0001, now);
+    waveGain.gain.linearRampToValueAtTime(0.72, now + dur * 0.34);
+    waveGain.gain.exponentialRampToValueAtTime(0.45, now + dur * 0.56);
+    waveGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    src.connect(lp);
+    lp.connect(waveGain);
+    waveGain.connect(this.masterGain);
+    src.start(now, Math.random() * 0.5);
+    src.stop(now + dur + 0.05);
+
+    // Subtle airy sea-spray shimmer at the wave crest
+    const spray = audioCtx.createBufferSource();
+    spray.buffer = this.pinkNoiseBuffer;
+    spray.loop = true;
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(1280, now);
+    bp.Q.setValueAtTime(0.9, now);
+    const sprayGain = audioCtx.createGain();
+    sprayGain.gain.setValueAtTime(0.0001, now + dur * 0.16);
+    sprayGain.gain.linearRampToValueAtTime(0.16, now + dur * 0.38);
+    sprayGain.gain.exponentialRampToValueAtTime(0.0001, now + dur * 0.85);
+
+    spray.connect(bp);
+    bp.connect(sprayGain);
+    sprayGain.connect(this.masterGain);
+    spray.start(now + dur * 0.15, Math.random() * 0.6);
+    spray.stop(now + dur * 0.9);
+  },
+
+  // 2. Toy Town: cozy town breeze + warm distant shop wind-chime / bell
+  playToyTownAmbience(now) {
+    // Gentle warm street breeze
+    const dur = 1.65;
+    const src = audioCtx.createBufferSource();
+    src.buffer = this.pinkNoiseBuffer;
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(420, now);
+    bp.frequency.linearRampToValueAtTime(560, now + dur * 0.5);
+    bp.frequency.linearRampToValueAtTime(380, now + dur);
+    bp.Q.setValueAtTime(1.4, now);
+    const bGain = audioCtx.createGain();
+    bGain.gain.setValueAtTime(0.0001, now);
+    bGain.gain.linearRampToValueAtTime(0.24, now + dur * 0.45);
+    bGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(bp);
+    bp.connect(bGain);
+    bGain.connect(this.masterGain);
+    src.start(now, Math.random() * 0.8);
+    src.stop(now + dur + 0.05);
+
+    // Subtle cozy shop-door bell / wooden chime motif (alternates gently)
+    const motifs = [
+      [1046.5, 1318.5],
+      [783.99, 987.77, 1174.66],
+      [880.0, 1046.5]
+    ];
+    const notes = motifs[this.cycleCount % motifs.length];
+    notes.forEach((freq, idx) => {
+      const t0 = now + 0.25 + idx * 0.22;
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.11, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.65);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.7);
+    });
+  },
+
+  // 3. Sunny Forest Highway: leafy wind rustle + cheerful distant woodland bird chirp
+  playHighwayAmbience(now) {
+    const dur = 1.9;
+    const src = audioCtx.createBufferSource();
+    src.buffer = this.pinkNoiseBuffer;
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(720, now);
+    bp.frequency.exponentialRampToValueAtTime(1180, now + dur * 0.45);
+    bp.frequency.exponentialRampToValueAtTime(640, now + dur);
+    bp.Q.setValueAtTime(1.1, now);
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.32, now + dur * 0.42);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    src.start(now, Math.random() * 0.8);
+    src.stop(now + dur + 0.05);
+
+    // Distant sunlit 2-note bird tweet
+    const baseHz = this.cycleCount % 2 === 0 ? 2350 : 2620;
+    [0, 0.19].forEach((offset, i) => {
+      const t0 = now + 0.32 + offset;
+      const osc = audioCtx.createOscillator();
+      const bg = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(baseHz * (i === 0 ? 1 : 1.08), t0);
+      osc.frequency.exponentialRampToValueAtTime(baseHz * (i === 0 ? 1.32 : 1.24), t0 + 0.065);
+      osc.frequency.exponentialRampToValueAtTime(baseHz * 0.96, t0 + 0.14);
+      bg.gain.setValueAtTime(0.0001, t0);
+      bg.gain.linearRampToValueAtTime(0.09, t0 + 0.025);
+      bg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.15);
+      osc.connect(bg);
+      bg.connect(this.masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.16);
+    });
+  },
+
+  // 4. Golden Dunes: warm sweeping desert wind gust & fine drifting sand
+  playDunesAmbience(now) {
+    const dur = 2.45 + Math.random() * 0.4;
+    const src = audioCtx.createBufferSource();
+    src.buffer = this.pinkNoiseBuffer;
+    src.loop = true;
+
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.Q.setValueAtTime(2.3, now);
+    bp.frequency.setValueAtTime(290, now);
+    bp.frequency.exponentialRampToValueAtTime(760 + Math.random() * 110, now + dur * 0.44);
+    bp.frequency.exponentialRampToValueAtTime(270, now + dur);
+
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.54, now + dur * 0.4);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    src.start(now, Math.random() * 0.6);
+    src.stop(now + dur + 0.05);
+
+    // Fine drifting sand hiss near peak of gust
+    const sand = audioCtx.createBufferSource();
+    sand.buffer = this.pinkNoiseBuffer;
+    const hp = audioCtx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.setValueAtTime(3600, now);
+    const sg = audioCtx.createGain();
+    sg.gain.setValueAtTime(0.0001, now + dur * 0.22);
+    sg.gain.linearRampToValueAtTime(0.075, now + dur * 0.48);
+    sg.gain.exponentialRampToValueAtTime(0.0001, now + dur * 0.86);
+    sand.connect(hp);
+    hp.connect(sg);
+    sg.connect(this.masterGain);
+    sand.start(now + dur * 0.2, Math.random() * 0.6);
+    sand.stop(now + dur * 0.9);
+  },
+
+  // 5. Snowy Cedar Road: crisp winter chill wind + icy crystalline chime sparkle
+  playSnowyAmbience(now) {
+    const dur = 2.25 + Math.random() * 0.35;
+    const src = audioCtx.createBufferSource();
+    src.buffer = this.pinkNoiseBuffer;
+    src.loop = true;
+
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.Q.setValueAtTime(2.8, now);
+    bp.frequency.setValueAtTime(560, now);
+    bp.frequency.exponentialRampToValueAtTime(1260 + Math.random() * 140, now + dur * 0.42);
+    bp.frequency.exponentialRampToValueAtTime(490, now + dur);
+
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.42, now + dur * 0.38);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    src.start(now, Math.random() * 0.6);
+    src.stop(now + dur + 0.05);
+
+    // Delicate icy crystal wind-chime shimmer
+    const iceNotes = this.cycleCount % 2 === 0 ? [1760, 2637] : [1975.5, 2959.96];
+    iceNotes.forEach((freq, idx) => {
+      const t0 = now + 0.38 + idx * 0.28;
+      const osc = audioCtx.createOscillator();
+      const ig = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, t0);
+      ig.gain.setValueAtTime(0.0001, t0);
+      ig.gain.linearRampToValueAtTime(0.065, t0 + 0.025);
+      ig.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.85);
+      osc.connect(ig);
+      ig.connect(this.masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.9);
+    });
+  },
+
+  playCurrentCue() {
+    if (!this.isPlaying || state.volume <= 0 || document.hidden) return;
+    this.ensureBus();
+    if (!audioCtx || audioCtx.state === "suspended") return;
+    const now = audioCtx.currentTime + 0.02;
+    this.cycleCount += 1;
+
+    switch (this.sceneId) {
+      case "ocean_bridge":
+        this.playOceanWave(now);
+        break;
+      case "highway":
+        this.playHighwayAmbience(now);
+        break;
+      case "dunes":
+        this.playDunesAmbience(now);
+        break;
+      case "snowy":
+        this.playSnowyAmbience(now);
+        break;
+      case "toytown":
+      default:
+        this.playToyTownAmbience(now);
+        break;
+    }
+  },
+
+  scheduleNext(customDelayMs = null) {
+    clearTimeout(this.timerId);
+    if (!this.isPlaying) return;
+    // Repeat naturally every 3 to 5 seconds
+    const delayMs =
+      typeof customDelayMs === "number"
+        ? customDelayMs
+        : Math.round(3000 + Math.random() * 2000);
+    this.timerId = setTimeout(() => {
+      if (!this.isPlaying) return;
+      this.playCurrentCue();
+      this.scheduleNext();
+    }, delayMs);
+  },
+
+  start(sceneId = null) {
+    if (sceneId) this.sceneId = sceneId;
+    if (state.volume <= 0 || state.visualMode !== "game" || document.hidden) return;
+    this.ensureBus();
+    if (this.isPlaying) {
+      this.updateVolume();
+      return;
+    }
+    this.isPlaying = true;
+    this.updateVolume();
+    // Play an initial gentle ambient cue right away, then repeat every 3–5s
+    this.scheduleNext(650);
+  },
+
+  stop() {
+    this.isPlaying = false;
+    clearTimeout(this.timerId);
+    this.timerId = null;
+    if (this.masterGain && audioCtx) {
+      this.masterGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.06);
+    }
+  }
+};
+window.AmbientSfxPlayer = AmbientSfxPlayer;
+
 function syncBgmPlayback() {
   const currentPage = state.history[state.history.length - 1];
-  const shouldPlay =
-    state.bgmEnabled &&
+  const inActiveGame =
     state.volume > 0 &&
     state.visualMode === "game" &&
     currentPage === "page-game" &&
     !state.isPaused &&
     !state.isGameOver &&
     !state.isCountingDown &&
-    !state.tutorialActive;
+    !state.isStageBannerOpen &&
+    !state.tutorialActive &&
+    !document.hidden;
 
-  if (shouldPlay) {
+  if (inActiveGame && state.bgmEnabled) {
     BgmPlayer.start();
   } else {
     BgmPlayer.stop();
   }
+
+  if (inActiveGame) {
+    const activeBg =
+      window.SurvivorEngine && typeof window.SurvivorEngine.getActiveBattleBg === "function"
+        ? window.SurvivorEngine.getActiveBattleBg()
+        : null;
+    AmbientSfxPlayer.start(activeBg ? activeBg.id : AmbientSfxPlayer.sceneId);
+  } else {
+    AmbientSfxPlayer.stop();
+  }
 }
+
+document.addEventListener("visibilitychange", () => {
+  syncBgmPlayback();
+});
 
 // Heavy thud when zombie breaches defense line
 function playDamageSound() {
@@ -1428,6 +2174,49 @@ function playDamageSound() {
   gain.connect(audioCtx.destination);
   osc.start(now);
   osc.stop(now + 0.3);
+}
+
+// Dramatic arcade Stage Intro Fanfare / Boss Warning SFX
+function playStageBannerSound(stage = 1, isBoss = false) {
+  if (state.volume <= 0) return;
+  ensureAudioContext();
+
+  const now = audioCtx.currentTime;
+  if (isBoss) {
+    // Deep ominous war horn + blazing brass warning chord
+    [130.81, 155.56, 196.0].forEach((freq, idx) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sawtooth";
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(920, now);
+      osc.frequency.setValueAtTime(freq, now + idx * 0.06);
+      gain.gain.setValueAtTime(state.volume * 0.22, now + idx * 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now + idx * 0.06);
+      osc.stop(now + 0.75);
+    });
+    return;
+  }
+
+  const baseNotes = stage >= 5 ? [440, 554.37, 659.25, 880] : [392, 523.25, 659.25];
+  baseNotes.forEach((freq, idx) => {
+    const t = now + idx * 0.075;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(freq, t);
+    gain.gain.setValueAtTime(state.volume * 0.28, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(t);
+    osc.stop(t + 0.28);
+  });
 }
 
 // Crisp 3-2-1-GO countdown tone
@@ -1457,8 +2246,8 @@ function playCountdownBeep(isGo = false) {
 // Studio American English Pronunciation Engine + In-Memory Cache & Reliable TTS Fallback
 // =========================================================================
 const ENGLISH_AUDIO_CACHE_LIMIT = 45;
-const YOUDAO_TIMEOUT_MS = 750;
-const YOUDAO_COOLDOWN_MS = 45000;
+const YOUDAO_TIMEOUT_MS = 700;
+const YOUDAO_COOLDOWN_MS = 120000; // 2-min cooldown if shared-IP school network gets rate-limited
 
 const englishAudioCache = new Map(); // normalizedWord -> { audio, status: "loading"|"ready"|"error", url }
 let activeSpeechAudio = null;
@@ -1702,7 +2491,7 @@ function speakText(text, lang = "en-US") {
     speechFallbackTimer = null;
     if (countFailure) {
       youdaoFailStreak++;
-      if (youdaoFailStreak >= 3) {
+      if (youdaoFailStreak >= 2) {
         youdaoCooldownUntil = Date.now() + YOUDAO_COOLDOWN_MS;
       }
       if (cached) cached.status = "error";
@@ -1799,6 +2588,7 @@ const tabRewriteBadge = document.getElementById("tab-rewrite-badge");
 const tabRecordsBadge = document.getElementById("tab-records-badge");
 const rewriteToolbar = document.getElementById("rewrite-toolbar");
 const recordsToolbar = document.getElementById("records-toolbar");
+const recordsToolbarTip = document.getElementById("records-toolbar-tip");
 const rewriteListEl = document.getElementById("rewrite-list");
 const recordsListEl = document.getElementById("records-list");
 const btnStartRewriteAll = document.getElementById("btn-start-rewrite-all");
@@ -1816,11 +2606,20 @@ const volumeValueEl = document.getElementById("volume-value");
 const btnBgmToggle = document.getElementById("btn-bgm-toggle");
 const modeButtons = document.querySelectorAll(".mode-btn");
 
+const homeMainHeroCanvas = document.getElementById("home-main-hero-canvas");
 const homeHeroCanvas = document.getElementById("home-hero-canvas");
+const settingsHeroCanvas = document.getElementById("settings-hero-canvas");
+const pregameBgSlideshow = document.getElementById("pregame-bg-slideshow");
+const pregameBgA = document.getElementById("pregame-bg-a");
+const pregameBgB = document.getElementById("pregame-bg-b");
+const settingsHeroNameEl = document.getElementById("settings-hero-name");
+const heroPresetGridEl = document.getElementById("hero-preset-grid");
+const heroPartsRowsEl = document.getElementById("hero-parts-rows");
 const survivorCanvas = document.getElementById("survivor-canvas");
 const stageViewport = document.querySelector(".stage-viewport");
 
 // Game HUD & Divider Elements
+const hudWavePill = document.getElementById("hud-wave-pill");
 const hudWaveText = document.getElementById("hud-wave-text");
 const hudHp = document.getElementById("hud-hp");
 const hudShotgun = document.getElementById("hud-shotgun");
@@ -1833,13 +2632,30 @@ const dividerStreak = document.getElementById("divider-streak");
 const dividerScore = document.getElementById("divider-score");
 
 // Overlays
+const overlayStageBanner = document.getElementById("overlay-stage-banner");
+const stageFireCanvas = document.getElementById("stage-fire-canvas");
+const stageBannerFrame = document.getElementById("stage-banner-frame");
+const stageBannerCrown = document.getElementById("stage-banner-crown");
+const stageBannerDiffIcon = document.getElementById("stage-banner-diff-icon");
+const stageBannerKickerText = document.getElementById("stage-banner-kicker-text");
+const stageBannerTitle = document.getElementById("stage-banner-title");
+const stageBannerSub = document.getElementById("stage-banner-sub");
+
 const overlayCountdown = document.getElementById("overlay-countdown");
 const countdownNumberEl = document.getElementById("countdown-number");
 const countdownSubEl = document.getElementById("countdown-sub");
 const overlayPause = document.getElementById("overlay-pause");
+const overlayQuitConfirm = document.getElementById("overlay-quit-confirm");
+const quitConfirmDesc = document.getElementById("quit-confirm-desc");
 const overlayGameover = document.getElementById("overlay-gameover");
 const gameoverBadge = document.getElementById("gameover-badge");
+const gameoverDiffBadge = document.getElementById("gameover-diff-badge");
+const gameoverDiffIcon = document.getElementById("gameover-diff-icon");
+const gameoverDiffLabel = document.getElementById("gameover-diff-label");
 const gameoverTitle = document.getElementById("gameover-title");
+const gameoverDiffTip = document.getElementById("gameover-diff-tip");
+const gameoverDiffTipText = document.getElementById("gameover-diff-tip-text");
+const btnGameoverSwitchDiff = document.getElementById("btn-gameover-switch-diff");
 const statLabelKills = document.getElementById("stat-label-kills");
 const statLabelWave = document.getElementById("stat-label-wave");
 const statZombieIcon = document.getElementById("stat-zombie-icon");
@@ -1849,6 +2665,9 @@ const statNewBestTag = document.getElementById("stat-new-best-tag");
 const statDuration = document.getElementById("stat-duration");
 const btnResume = document.getElementById("btn-resume");
 const btnPauseRestart = document.getElementById("btn-pause-restart");
+const btnPauseQuit = document.getElementById("btn-pause-quit");
+const btnQuitCancel = document.getElementById("btn-quit-cancel");
+const btnQuitConfirm = document.getElementById("btn-quit-confirm");
 const btnRetry = document.getElementById("btn-retry");
 const btnSwitchMode = document.getElementById("btn-switch-mode");
 const btnGameoverHistory = document.getElementById("btn-gameover-history");
@@ -1891,9 +2710,81 @@ const choicesArea = document.getElementById("choices-area");
 const choiceCards = document.querySelectorAll(".choice-card");
 
 // =========================================================================
+// Shared 3-Second Rotating Pre-Game Background Slideshow
+// =========================================================================
+const PREGAME_BACKGROUNDS = [
+  "background/Playful toy-town street background.png",
+  "background/Bright toy-game highway landscape.png",
+  "background/Playful snowy cedar road.png",
+  "background/Sunny ocean bridge over turquoise waters.png",
+  "background/Toy-style road through golden dunes.png"
+];
+
+const PregameBgSlideshow = {
+  intervalMs: 3000,
+  currentIndex: 0,
+  activeSlot: "a",
+  timerId: null,
+  initialized: false,
+
+  init() {
+    if (this.initialized || !pregameBgA || !pregameBgB) return;
+    this.initialized = true;
+    // Warm-preload all 5 background images so every 3-second crossfade is instant
+    PREGAME_BACKGROUNDS.forEach((src) => {
+      const img = new Image();
+      img.src = encodeURI(src);
+    });
+    pregameBgA.style.backgroundImage = `url("${encodeURI(PREGAME_BACKGROUNDS[0])}")`;
+    pregameBgA.classList.add("is-visible");
+    pregameBgB.classList.remove("is-visible");
+  },
+
+  advance() {
+    if (!pregameBgA || !pregameBgB || PREGAME_BACKGROUNDS.length <= 1) return;
+    this.currentIndex = (this.currentIndex + 1) % PREGAME_BACKGROUNDS.length;
+    const nextUrl = encodeURI(PREGAME_BACKGROUNDS[this.currentIndex]);
+    const incoming = this.activeSlot === "a" ? pregameBgB : pregameBgA;
+    const outgoing = this.activeSlot === "a" ? pregameBgA : pregameBgB;
+
+    incoming.style.backgroundImage = `url("${nextUrl}")`;
+    // Force reflow so subtle zoom-out restarts smoothly on the incoming slide
+    incoming.offsetHeight;
+    incoming.classList.add("is-visible");
+    outgoing.classList.remove("is-visible");
+    this.activeSlot = this.activeSlot === "a" ? "b" : "a";
+  },
+
+  syncVisibility(currentPage) {
+    this.init();
+    const isPreGamePage = currentPage !== "page-game";
+    const hideForOriginal = document.body.classList.contains("theme-original");
+    const shouldShow = isPreGamePage && !hideForOriginal;
+
+    if (pregameBgSlideshow) {
+      pregameBgSlideshow.classList.toggle("hidden", !shouldShow);
+    }
+
+    if (shouldShow) {
+      if (!this.timerId) {
+        this.timerId = setInterval(() => {
+          if (!document.hidden) {
+            this.advance();
+          }
+        }, this.intervalMs);
+      }
+    } else if (this.timerId) {
+      clearInterval(this.timerId);
+      this.timerId = null;
+    }
+  }
+};
+
+// =========================================================================
 // Animated Home Student Hero Preview & Visual Mode Sync
 // =========================================================================
 let homePreviewRaf = null;
+let homeMainHeroRaf = null;
 let homePreviewTime = 0;
 
 function syncVisualModeUI() {
@@ -1917,6 +2808,145 @@ function syncVisualModeUI() {
   }
   syncRewriteBanners();
   updateSkipButtonUI();
+}
+
+let settingsPreviewRaf = null;
+
+function getResolvedActiveCharacterParts() {
+  const catalog = window.SurvivorEngine?.HERO_CATALOG || [];
+  const heroDef = catalog.find((h) => h.id === state.studentProfile.heroId);
+  const baseParts = heroDef && heroDef.parts ? { ...heroDef.parts } : { base: "t_base_000", top: "t_top_000", head: "t_head_000", hat: "none" };
+  return state.studentProfile.characterParts
+    ? { ...baseParts, ...state.studentProfile.characterParts }
+    : baseParts;
+}
+
+function renderCharacterSelector() {
+  if (!heroPresetGridEl || !heroPartsRowsEl || !window.SurvivorEngine) return;
+  const catalog = window.SurvivorEngine.HERO_CATALOG.filter((h) => !h.legacy);
+  const partsCatalog = window.SurvivorEngine.CHARACTER_PART_CATALOG || {};
+  const activeHero = window.SurvivorEngine.HERO_CATALOG.find((h) => h.id === state.studentProfile.heroId);
+  const activeParts = getResolvedActiveCharacterParts();
+
+  if (settingsHeroNameEl) {
+    const label = activeHero ? activeHero.fullName || activeHero.name : state.studentProfile.heroId;
+    settingsHeroNameEl.textContent = state.studentProfile.characterParts
+      ? `当前：自定义搭配（${label}）`
+      : `当前：${label}`;
+  }
+
+  // Render hero presets dynamically (automatically shows any future heroes added to HERO_CATALOG)
+  heroPresetGridEl.innerHTML = "";
+  catalog.forEach((hero) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const isSelected = hero.id === state.studentProfile.heroId && !state.studentProfile.characterParts;
+    btn.className = isSelected ? "hero-preset-btn active" : "hero-preset-btn";
+    btn.textContent = hero.name;
+    btn.addEventListener("click", () => {
+      playKeystrokeSound(false);
+      state.studentProfile.heroId = hero.id;
+      state.studentProfile.characterParts = null;
+      state.studentProfile.avatarUrl = null;
+      window.SurvivorEngine.setHero(hero.id);
+      window.SurvivorEngine.setCharacterParts(null);
+      window.SurvivorEngine.setCustomAvatar(null);
+      saveCharacterSelection();
+      renderCharacterSelector();
+    });
+    heroPresetGridEl.appendChild(btn);
+  });
+
+  // Render modular part pickers dynamically (only categories with > 1 option need a picker row)
+  heroPartsRowsEl.innerHTML = "";
+  const partRows = [
+    { key: "base", category: "bases", label: "底座" },
+    { key: "top", category: "tops", label: "上衣" },
+    { key: "head", category: "heads", label: "头部" },
+    { key: "hat", category: "hats", label: "帽子" }
+  ];
+
+  partRows.forEach(({ key, category, label }) => {
+    const items = partsCatalog[category];
+    if (!Array.isArray(items) || items.length <= 1) return;
+
+    const row = document.createElement("div");
+    row.className = "hero-part-row";
+
+    const lbl = document.createElement("span");
+    lbl.className = "hero-part-label";
+    lbl.textContent = label;
+    row.appendChild(lbl);
+
+    items.forEach((part) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      const isActive = activeParts[key] === part.id;
+      chip.className = isActive ? "hero-part-chip active" : "hero-part-chip";
+      chip.textContent = part.name;
+      chip.addEventListener("click", () => {
+        playKeystrokeSound(false);
+        const nextParts = { ...getResolvedActiveCharacterParts(), [key]: part.id };
+        state.studentProfile.characterParts = nextParts;
+        state.studentProfile.avatarUrl = null;
+        window.SurvivorEngine.setCharacterParts(nextParts);
+        window.SurvivorEngine.setCustomAvatar(null);
+        saveCharacterSelection();
+        renderCharacterSelector();
+      });
+      row.appendChild(chip);
+    });
+
+    heroPartsRowsEl.appendChild(row);
+  });
+}
+
+function startSettingsHeroAnimation() {
+  if (settingsPreviewRaf || !settingsHeroCanvas) return;
+  let last = performance.now();
+  function tick(ts) {
+    const currentPage = state.history[state.history.length - 1];
+    if (currentPage !== "page-settings") {
+      settingsPreviewRaf = null;
+      return;
+    }
+    const dt = Math.min(0.05, (ts - last) / 1000);
+    last = ts;
+    homePreviewTime += dt;
+    window.SurvivorEngine.drawHeroPortrait(
+      settingsHeroCanvas,
+      state.studentProfile.heroId,
+      homePreviewTime,
+      true
+    );
+    settingsPreviewRaf = requestAnimationFrame(tick);
+  }
+  settingsPreviewRaf = requestAnimationFrame(tick);
+}
+
+function startHomeMainHeroAnimation() {
+  if (homeMainHeroRaf || !homeMainHeroCanvas) return;
+  let last = performance.now();
+  function tick(ts) {
+    const currentPage = state.history[state.history.length - 1];
+    if (currentPage !== "page-home") {
+      homeMainHeroRaf = null;
+      return;
+    }
+    const dt = Math.min(0.05, (ts - last) / 1000);
+    last = ts;
+    homePreviewTime += dt;
+    window.SurvivorEngine.drawHeroPortrait(
+      homeMainHeroCanvas,
+      state.studentProfile.heroId,
+      homePreviewTime,
+      false,
+      undefined,
+      { scaleDivisor: 64, yAnchor: 0.62, showShadow: false }
+    );
+    homeMainHeroRaf = requestAnimationFrame(tick);
+  }
+  homeMainHeroRaf = requestAnimationFrame(tick);
 }
 
 function startHomeHeroAnimation() {
@@ -1978,11 +3008,16 @@ window.SurvivorEngine.init(survivorCanvas, {
   }) {
     state.currentStage = stage;
     if (state.tutorialActive) {
-      hudWaveText.textContent = "第 1 关 · 教学";
+      hudWaveText.textContent = "STAGE 1 · 教学";
     } else if (isBossStage) {
-      hudWaveText.textContent = `第 ${stage} 关 · BOSS`;
+      hudWaveText.textContent = `STAGE ${stage} · BOSS`;
     } else {
-      hudWaveText.textContent = `第 ${stage} 关 · 剩 ${stageRemaining}`;
+      hudWaveText.textContent = `STAGE ${stage} · 剩 ${stageRemaining}`;
+    }
+    if (hudWavePill) {
+      const fireTier = stage >= 10 || isBossStage ? 3 : stage >= 5 ? 2 : 1;
+      hudWavePill.classList.toggle("fire-tier-2", fireTier === 2);
+      hudWavePill.classList.toggle("fire-tier-3", fireTier === 3);
     }
     hudHp.textContent = "♥".repeat(hp) + "♡".repeat(Math.max(0, maxHp - hp));
     hudKills.textContent = String(kills);
@@ -2006,6 +3041,45 @@ window.SurvivorEngine.init(survivorCanvas, {
     state.currentStage = stage;
     syncTapFrenzyUI(false);
     updateDividerUI();
+  },
+  onBgChange({ bgId }) {
+    if (bgId) {
+      AmbientSfxPlayer.setScene(bgId);
+    }
+  },
+  onStageIntro({ stage, isBoss, bossName, totalCount, eliteCount }) {
+    state.currentStage = stage;
+    syncTapFrenzyUI(false);
+    updateDividerUI();
+
+    // If a question transition was queued (or player just killed the final enemy of the stage),
+    // hold loading/speaking the next word until this Stage Intro Banner finishes!
+    if (nextQuestionTimerId) {
+      clearTimeout(nextQuestionTimerId);
+      nextQuestionTimerId = null;
+      state.pendingNextQuestionAfterStageIntro = true;
+    } else if (state.isTransitioning) {
+      state.pendingNextQuestionAfterStageIntro = true;
+    }
+    stopSpeech();
+
+    showStageBanner(stage, {
+      isBoss,
+      bossName,
+      totalCount,
+      eliteCount,
+      durationMs: isBoss ? 2100 : 1750,
+      onComplete: () => {
+        if (!state.isGameOver && state.history[state.history.length - 1] === "page-game") {
+          window.SurvivorEngine.releaseStageIntro();
+          syncBgmPlayback();
+          if (state.pendingNextQuestionAfterStageIntro) {
+            state.pendingNextQuestionAfterStageIntro = false;
+            advanceToNextQuestion();
+          }
+        }
+      }
+    });
   },
   onArmorBreak() {
     playArmorBreakSound();
@@ -2048,14 +3122,31 @@ window.SurvivorEngine.init(survivorCanvas, {
   }
 });
 
-// Auto-apply student character if passed via URL params (e.g. ?studentId=123&hero=cat&avatar=...)
+// Auto-apply saved character or student character passed via URL params
+// Supports ?studentId=...&hero=tumbler_farmer&base=t_base_002&top=t_top_001&head=t_head_000&hat=t_hat_001&avatar=...
 (function readInitialStudentParams() {
   try {
+    const savedChar = loadSavedCharacterSelection();
     const params = new URLSearchParams(window.location.search);
     const profile = {};
+    if (savedChar) {
+      if (savedChar.heroId) profile.heroId = savedChar.heroId;
+      if (savedChar.characterParts) profile.characterParts = savedChar.characterParts;
+    }
     if (params.get("studentId")) profile.studentId = params.get("studentId");
     if (params.get("studentName")) profile.name = params.get("studentName");
-    if (params.get("hero")) profile.heroId = params.get("hero");
+    if (params.get("hero")) {
+      profile.heroId = params.get("hero");
+      profile.characterParts = null;
+    }
+    const urlParts = {};
+    if (params.get("base")) urlParts.base = params.get("base");
+    if (params.get("top")) urlParts.top = params.get("top");
+    if (params.get("head")) urlParts.head = params.get("head");
+    if (params.get("hat")) urlParts.hat = params.get("hat");
+    if (Object.keys(urlParts).length > 0) {
+      profile.characterParts = { ...(profile.characterParts || {}), ...urlParts };
+    }
     if (params.get("avatar")) profile.avatarUrl = params.get("avatar");
     applyStudentProfile(profile);
   } catch (_) {
@@ -2170,8 +3261,15 @@ function startTutorial() {
 // Active Play Duration Timer & Start 3-2-1-GO Countdown
 // =========================================================================
 function updateTimerDisplay() {
-  if (dividerTimer) {
+  if (!dividerTimer) return;
+  if (state.visualMode === "original") {
+    const remainingMs = Math.max(0, ORIGINAL_COUNTDOWN_MS - state.elapsedMs);
+    const remainingSec = Math.ceil(remainingMs / 1000);
+    dividerTimer.textContent = `⏱ ${formatDuration(remainingSec)}`;
+    dividerTimer.classList.toggle("is-urgent", remainingSec > 0 && remainingSec <= 30);
+  } else {
     dividerTimer.textContent = `⏱ ${formatDuration(state.elapsedMs / 1000)}`;
+    dividerTimer.classList.remove("is-urgent");
   }
 }
 
@@ -2180,18 +3278,27 @@ function startPlayTimerLoop() {
   lastTimerTick = performance.now();
   playTimerInterval = setInterval(() => {
     const now = performance.now();
-    const dt = now - lastTimerTick;
+    const dt = Math.min(1000, Math.max(0, now - lastTimerTick));
     lastTimerTick = now;
 
     const currentPage = state.history[state.history.length - 1];
     if (
+      !document.hidden &&
       currentPage === "page-game" &&
       !state.isPaused &&
       !state.isGameOver &&
       !state.isCountingDown &&
+      !state.isStageBannerOpen &&
       !state.tutorialActive
     ) {
       state.elapsedMs += dt;
+      if (state.visualMode === "original" && state.elapsedMs >= ORIGINAL_COUNTDOWN_MS) {
+        state.elapsedMs = ORIGINAL_COUNTDOWN_MS;
+        updateTimerDisplay();
+        playSuccessChime(true);
+        handleGameOver(0, state.currentChunkId, true, false, true);
+        return;
+      }
       updateTimerDisplay();
     }
   }, 200);
@@ -2204,7 +3311,329 @@ function stopPlayTimerLoop() {
   }
 }
 
+// =========================================================================
+// Big Stage Intro Banner + 3-Tier Procedural Canvas Fire FX Around Frame
+// Stage 1-4: Small Fire | Stage 5-9: Medium Fire | Stage 10+: Big Inferno Fire
+// =========================================================================
+const StageBannerFX = {
+  rafId: null,
+  timerId: null,
+  time: 0,
+  lastTs: 0,
+  fireTier: 1, // 1 = 小火, 2 = 中火, 3 = 大火
+  sparks: [],
+  onCompleteCb: null,
+
+  getFireTierForStage(stage) {
+    const s = Math.max(1, Math.floor(stage || 1));
+    if (s >= 10) return 3;
+    if (s >= 5) return 2;
+    return 1;
+  },
+
+  initSparks(tier) {
+    const count = tier === 3 ? 74 : tier === 2 ? 40 : 18;
+    this.sparks = [];
+    for (let i = 0; i < count; i++) {
+      this.sparks.push({
+        side: i % 4,
+        pos: Math.random(),
+        phase: Math.random(),
+        speed: (tier === 3 ? 0.95 : tier === 2 ? 0.72 : 0.5) + Math.random() * 0.55,
+        size: (tier === 3 ? 3.2 : tier === 2 ? 2.4 : 1.8) + Math.random() * 2.2,
+        drift: (Math.random() - 0.5) * 26
+      });
+    }
+  },
+
+  renderFrame() {
+    if (!stageFireCanvas || !overlayStageBanner || !stageBannerFrame) return;
+    const overlayRect = overlayStageBanner.getBoundingClientRect();
+    const frameRect = stageBannerFrame.getBoundingClientRect();
+    if (overlayRect.width < 10 || overlayRect.height < 10) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const W = overlayRect.width;
+    const H = overlayRect.height;
+    if (stageFireCanvas.width !== Math.floor(W * dpr) || stageFireCanvas.height !== Math.floor(H * dpr)) {
+      stageFireCanvas.width = Math.floor(W * dpr);
+      stageFireCanvas.height = Math.floor(H * dpr);
+    }
+
+    const ctx = stageFireCanvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    const fx = frameRect.left - overlayRect.left;
+    const fy = frameRect.top - overlayRect.top;
+    const fw = frameRect.width;
+    const fh = frameRect.height;
+    const cx = fx + fw / 2;
+    const cy = fy + fh / 2;
+    const tier = this.fireTier;
+    const t = this.time;
+
+    // Tier scaling: Small (1-4) -> Medium (5-9) -> Big Inferno (10+)
+    const flameOutH = tier === 3 ? 66 : tier === 2 ? 38 : 20;
+    const flameOutSide = tier === 3 ? 58 : tier === 2 ? 32 : 16;
+    const glowSpread = tier === 3 ? 96 : tier === 2 ? 56 : 30;
+    const speedBase = tier === 3 ? 13.5 : tier === 2 ? 10.2 : 7.5;
+
+    ctx.save();
+
+    // 1. Ambient fiery heat halo behind frame
+    const haloR = Math.max(fw, fh) * 0.62 + glowSpread;
+    const halo = ctx.createRadialGradient(cx, cy, Math.min(fw, fh) * 0.28, cx, cy, haloR);
+    if (tier === 3) {
+      halo.addColorStop(0, "rgba(250, 204, 21, 0.55)");
+      halo.addColorStop(0.45, "rgba(239, 68, 68, 0.45)");
+      halo.addColorStop(0.78, "rgba(249, 115, 22, 0.2)");
+      halo.addColorStop(1, "rgba(239, 68, 68, 0)");
+    } else if (tier === 2) {
+      halo.addColorStop(0, "rgba(251, 146, 60, 0.42)");
+      halo.addColorStop(0.58, "rgba(239, 68, 68, 0.24)");
+      halo.addColorStop(1, "rgba(249, 115, 22, 0)");
+    } else {
+      halo.addColorStop(0, "rgba(251, 191, 36, 0.28)");
+      halo.addColorStop(0.65, "rgba(249, 115, 22, 0.14)");
+      halo.addColorStop(1, "rgba(249, 115, 22, 0)");
+    }
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Helper: draw animated flame tongues along top/bottom edge of the Stage Frame
+    const drawEdgeFlamesHorizontal = (edgeY, dir, maxH, color, spd, phaseOff, densityScale) => {
+      const count = Math.max(8, Math.floor((fw / (tier === 1 ? 36 : 24)) * densityScale));
+      const segW = fw / count;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(fx + 6, edgeY);
+      for (let i = 0; i < count; i++) {
+        const x0 = fx + i * segW;
+        const xMid = x0 + segW * 0.5;
+        const x1 = x0 + segW;
+        // For Tier 1 (small fire), accent corners & subtle side flickers
+        const normPos = (i + 0.5) / count;
+        const cornerBoost = tier === 1 ? 0.52 + 0.72 * Math.abs(normPos - 0.5) * 2 : 1.0;
+        const wave =
+          0.5 +
+          0.32 * Math.sin(t * spd + i * 1.9 + phaseOff) +
+          0.18 * Math.cos(t * (spd * 1.35) - i * 2.5 + phaseOff);
+        const peak = maxH * wave * cornerBoost;
+        const sway = Math.sin(t * (spd * 0.85) + i * 2.2 + phaseOff) * (segW * 0.28);
+        ctx.quadraticCurveTo(xMid + sway, edgeY + dir * peak, x1, edgeY + dir * (peak * 0.14));
+      }
+      ctx.lineTo(fx + fw - 6, edgeY);
+      ctx.closePath();
+      ctx.fill();
+    };
+
+    // Helper: draw animated flame tongues along left/right edge of the Stage Frame
+    const drawEdgeFlamesVertical = (edgeX, dir, maxW, color, spd, phaseOff, densityScale) => {
+      const count = Math.max(5, Math.floor((fh / (tier === 1 ? 32 : 22)) * densityScale));
+      const segH = fh / count;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(edgeX, fy + 6);
+      for (let i = 0; i < count; i++) {
+        const y0 = fy + i * segH;
+        const yMid = y0 + segH * 0.5;
+        const y1 = y0 + segH;
+        const wave =
+          0.52 +
+          0.3 * Math.sin(t * spd + i * 2.1 + phaseOff) +
+          0.18 * Math.cos(t * (spd * 1.3) - i * 2.3 + phaseOff);
+        const peak = maxW * wave;
+        // Flames naturally curl slightly upward!
+        const upwardCurl = -Math.min(18, peak * 0.34);
+        ctx.quadraticCurveTo(edgeX + dir * peak, yMid + upwardCurl, edgeX + dir * (peak * 0.14), y1);
+      }
+      ctx.lineTo(edgeX, fy + fh - 6);
+      ctx.closePath();
+      ctx.fill();
+    };
+
+    // 2. Outer Crimson/Red Flame Layer
+    const outerColor = tier === 3 ? "rgba(220, 38, 38, 0.92)" : tier === 2 ? "rgba(234, 88, 12, 0.86)" : "rgba(249, 115, 22, 0.78)";
+    drawEdgeFlamesHorizontal(fy + 3, -1, flameOutH, outerColor, speedBase, 0, 1);
+    drawEdgeFlamesHorizontal(fy + fh - 3, 1, flameOutH * 0.62, outerColor, speedBase * 0.92, 1.5, 1);
+    drawEdgeFlamesVertical(fx + 3, -1, flameOutSide, outerColor, speedBase * 1.05, 2.4, 1);
+    drawEdgeFlamesVertical(fx + fw - 3, 1, flameOutSide, outerColor, speedBase * 1.02, 3.8, 1);
+
+    // 3. Mid Bright Orange-Gold Flame Layer
+    const midColor = tier === 3 ? "rgba(249, 115, 22, 0.9)" : tier === 2 ? "rgba(251, 146, 60, 0.84)" : "rgba(251, 191, 36, 0.75)";
+    drawEdgeFlamesHorizontal(fy + 3, -1, flameOutH * 0.68, midColor, speedBase * 1.24, 0.9, 1.15);
+    drawEdgeFlamesHorizontal(fy + fh - 3, 1, flameOutH * 0.42, midColor, speedBase * 1.15, 2.1, 1.1);
+    drawEdgeFlamesVertical(fx + 3, -1, flameOutSide * 0.68, midColor, speedBase * 1.22, 3.2, 1.1);
+    drawEdgeFlamesVertical(fx + fw - 3, 1, flameOutSide * 0.68, midColor, speedBase * 1.2, 4.4, 1.1);
+
+    // 4. Inner White-Hot Yellow Core (Medium & Big Fire)
+    if (tier >= 2) {
+      const coreColor = tier === 3 ? "rgba(254, 249, 195, 0.92)" : "rgba(254, 240, 138, 0.78)";
+      drawEdgeFlamesHorizontal(fy + 3, -1, flameOutH * 0.4, coreColor, speedBase * 1.48, 1.7, 1.25);
+      drawEdgeFlamesVertical(fx + 3, -1, flameOutSide * 0.42, coreColor, speedBase * 1.42, 0.4, 1.15);
+      drawEdgeFlamesVertical(fx + fw - 3, 1, flameOutSide * 0.42, coreColor, speedBase * 1.45, 2.9, 1.15);
+    }
+
+    // 5. Rising Glowing Ember Sparks around the Stage Frame
+    for (let i = 0; i < this.sparks.length; i++) {
+      const sp = this.sparks[i];
+      const life = (t * sp.speed + sp.phase) % 1;
+      const alpha = Math.sin(life * Math.PI);
+      const travel = life * (tier === 3 ? 115 : tier === 2 ? 72 : 42);
+      let sx;
+      let sy;
+      if (sp.side === 0) {
+        sx = fx + sp.pos * fw + Math.sin(life * 5 + i) * sp.drift * 0.5;
+        sy = fy - travel;
+      } else if (sp.side === 1) {
+        sx = fx - travel * 0.85;
+        sy = fy + sp.pos * fh - life * 34;
+      } else if (sp.side === 2) {
+        sx = fx + fw + travel * 0.85;
+        sy = fy + sp.pos * fh - life * 34;
+      } else {
+        sx = fx + sp.pos * fw + Math.cos(life * 4 + i) * sp.drift * 0.4;
+        sy = fy + fh + travel * 0.45;
+      }
+
+      ctx.fillStyle =
+        i % 3 === 0
+          ? `rgba(254, 249, 195, ${0.95 * alpha})`
+          : i % 3 === 1
+          ? `rgba(250, 204, 21, ${0.9 * alpha})`
+          : `rgba(249, 115, 22, ${0.88 * alpha})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, sp.size * (1 - life * 0.45), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  },
+
+  start(stage, options = {}) {
+    this.stop();
+    if (!overlayStageBanner || !stageBannerFrame) {
+      if (typeof options.onComplete === "function") options.onComplete();
+      return;
+    }
+
+    const safeStage = Math.max(1, Math.floor(stage || 1));
+    const slot = ((safeStage - 1) % 10) + 1;
+    const isBoss = Boolean(options.isBoss || slot === 10);
+    const diffCfg = getActiveDifficultyConfig();
+
+    this.fireTier = this.getFireTierForStage(safeStage);
+    this.time = 0;
+    this.lastTs = performance.now();
+    this.onCompleteCb = typeof options.onComplete === "function" ? options.onComplete : null;
+    this.initSparks(this.fireTier);
+
+    // Apply per-stage unique frame theme class (stage-theme-1 .. stage-theme-10)
+    for (let i = 1; i <= 10; i++) {
+      stageBannerFrame.classList.remove(`stage-theme-${i}`);
+    }
+    stageBannerFrame.classList.add(`stage-theme-${slot}`);
+
+    // Retrigger crisp pop-in animation
+    stageBannerFrame.style.animation = "none";
+    stageBannerFrame.offsetHeight;
+    stageBannerFrame.style.animation = "";
+
+    if (stageBannerCrown) {
+      stageBannerCrown.classList.toggle("hidden", !isBoss);
+    }
+    if (stageBannerDiffIcon) {
+      stageBannerDiffIcon.innerHTML = getZombieHeadSvg(diffCfg.id);
+    }
+    if (stageBannerKickerText) {
+      stageBannerKickerText.textContent = isBoss
+        ? `WARNING · ${diffCfg.fullLabel}`
+        : `${diffCfg.fullLabel}`;
+    }
+    if (stageBannerTitle) {
+      stageBannerTitle.textContent = `STAGE ${safeStage}`;
+    }
+    if (stageBannerSub) {
+      if (isBoss) {
+        stageBannerSub.textContent = options.bossName
+          ? `⚠️ BOSS「${options.bossName}」来袭！`
+          : "⚠️ 终极 BOSS 来袭！";
+      } else if (options.eliteCount > 0) {
+        stageBannerSub.textContent = `消灭 ${options.totalCount} 只僵尸 · 含 ${options.eliteCount} 只精英`;
+      } else if (options.totalCount > 0) {
+        stageBannerSub.textContent = `消灭 ${options.totalCount} 只僵尸 · 守住防线`;
+      } else {
+        stageBannerSub.textContent = "守住防线 · 消灭尸潮";
+      }
+    }
+
+    state.isStageBannerOpen = true;
+    overlayStageBanner.classList.remove("hidden");
+    btnPause.classList.add("hidden");
+    playStageBannerSound(safeStage, isBoss);
+
+    const tick = (ts) => {
+      if (!state.isStageBannerOpen) {
+        this.rafId = null;
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0, (ts - this.lastTs) / 1000));
+      this.lastTs = ts;
+      this.time += dt;
+      this.renderFrame();
+      this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
+
+    const durationMs = options.durationMs || (isBoss ? 2100 : 1650);
+    this.timerId = setTimeout(() => {
+      const cb = this.onCompleteCb;
+      this.stop();
+      lastTimerTick = performance.now();
+      const currentPage = state.history[state.history.length - 1];
+      if (
+        currentPage === "page-game" &&
+        state.visualMode === "game" &&
+        !state.isGameOver &&
+        !state.isCountingDown &&
+        !state.tutorialActive
+      ) {
+        btnPause.classList.remove("hidden");
+      }
+      if (typeof cb === "function") cb();
+    }, durationMs);
+  },
+
+  stop() {
+    state.isStageBannerOpen = false;
+    this.onCompleteCb = null;
+    if (this.timerId) {
+      clearTimeout(this.timerId);
+      this.timerId = null;
+    }
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (overlayStageBanner) {
+      overlayStageBanner.classList.add("hidden");
+    }
+  }
+};
+
+function showStageBanner(stage, options = {}) {
+  StageBannerFX.start(stage, options);
+}
+
+function cancelStageBanner() {
+  StageBannerFX.stop();
+}
+
 function cancelCountdown() {
+  cancelStageBanner();
   countdownTimers.forEach((id) => clearTimeout(id));
   countdownTimers = [];
   state.isCountingDown = false;
@@ -2220,28 +3649,47 @@ function showCountdownStep(text, sub, isGo = false) {
   playCountdownBeep(isGo);
 }
 
-function runStartCountdown(onComplete) {
+function runStartCountdown(onComplete, options = {}) {
   cancelCountdown();
-  state.isCountingDown = true;
-  overlayCountdown.classList.remove("hidden");
-  btnPause.classList.add("hidden");
+  const showStageOneIntro = Boolean(options.showStageIntro) && state.visualMode === "game";
 
-  showCountdownStep("3", "准备开始", false);
-  countdownTimers.push(setTimeout(() => showCountdownStep("2", "集中注意力", false), 650));
-  countdownTimers.push(setTimeout(() => showCountdownStep("1", "即将开始", false), 1300));
-  countdownTimers.push(setTimeout(() => showCountdownStep("GO!", "开始作战!", true), 1950));
-  countdownTimers.push(
-    setTimeout(() => {
-      cancelCountdown();
-      lastTimerTick = performance.now();
-      const currentPage = state.history[state.history.length - 1];
-      if (currentPage === "page-game" && state.visualMode === "game" && !state.isGameOver) {
-        btnPause.classList.remove("hidden");
-      }
-      if (typeof onComplete === "function") onComplete();
-      syncBgmPlayback();
-    }, 2300)
-  );
+  const launchNumbers = () => {
+    state.isCountingDown = true;
+    overlayCountdown.classList.remove("hidden");
+    btnPause.classList.add("hidden");
+
+    showCountdownStep("3", "准备开始", false);
+    countdownTimers.push(setTimeout(() => showCountdownStep("2", "集中注意力", false), 620));
+    countdownTimers.push(setTimeout(() => showCountdownStep("1", "即将开始", false), 1240));
+    countdownTimers.push(setTimeout(() => showCountdownStep("GO!", "开始作战!", true), 1860));
+    countdownTimers.push(
+      setTimeout(() => {
+        cancelCountdown();
+        lastTimerTick = performance.now();
+        const currentPage = state.history[state.history.length - 1];
+        if (currentPage === "page-game" && state.visualMode === "game" && !state.isGameOver) {
+          btnPause.classList.remove("hidden");
+        }
+        if (typeof onComplete === "function") onComplete();
+        syncBgmPlayback();
+      }, 2200)
+    );
+  };
+
+  if (showStageOneIntro) {
+    const stage1Cfg = window.SurvivorEngine?.getStageConfig
+      ? window.SurvivorEngine.getStageConfig(1, getActiveDifficultyConfig())
+      : { totalCount: 5, eliteCount: 0, isBoss: false };
+    showStageBanner(1, {
+      isBoss: false,
+      totalCount: stage1Cfg.totalCount,
+      eliteCount: stage1Cfg.eliteCount,
+      durationMs: 1550,
+      onComplete: launchNumbers
+    });
+  } else {
+    launchNumbers();
+  }
 }
 
 function endTutorial(completed = true) {
@@ -2258,14 +3706,17 @@ function endTutorial(completed = true) {
     loadQuestion(null, { silent: true });
   }
 
-  runStartCountdown(() => {
-    window.SurvivorEngine.beginLiveWave();
-    if (completed) {
-      advanceToNextQuestion();
-    } else {
-      replayCurrentQuestionAudio();
-    }
-  });
+  runStartCountdown(
+    () => {
+      window.SurvivorEngine.beginLiveWave();
+      if (completed) {
+        advanceToNextQuestion();
+      } else {
+        replayCurrentQuestionAudio();
+      }
+    },
+    { showStageIntro: true }
+  );
 }
 
 function syncTutorialRushStepUI(nudgeMessage = null) {
@@ -2364,7 +3815,7 @@ function renderTutorialStep() {
     window.SurvivorEngine.resetTutorialZombie();
     tutorialTitle.textContent = "2. 僵尸的出现与逼近";
     tutorialDesc.innerHTML =
-      "僵尸会从画面右侧不断出现并向防线逼近。脚下带有<strong>黄色瞄准圈</strong>的，就是主角优先锁定的最近目标！";
+      "僵尸会从画面右侧不断出现并向防线逼近。身上带有<strong>黄色瞄准圈</strong>的，就是主角优先锁定的最近目标！";
     tutorialActionRow.innerHTML =
       '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">下一步 →</button>';
     document.getElementById("btn-tutorial-next").onclick = () => {
@@ -2394,9 +3845,10 @@ function renderTutorialStep() {
     tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
     choiceCards.forEach((c) => c.classList.remove("tutorial-target", "tutorial-wrong-target"));
     window.SurvivorEngine.resetTutorialZombie();
+    const diffCfg = getActiveDifficultyConfig();
     tutorialTitle.textContent = "4. 不会的词可点击「跳过」";
     tutorialDesc.innerHTML =
-      `遇到实在不会的生词时，可点击题目旁的<strong>「跳过」</strong>切下一题（<strong>每局最多 ${MAX_SKIPS_PER_RUN} 次</strong>）。注意：跳过会<strong>像答错一样触发僵尸暴走加速</strong>，并<strong>记录为错误</strong>在结束结算弹窗中列出供你复盘！`;
+      `遇到实在不会的生词时，可点击题目旁的<strong>「跳过」</strong>切下一题（<strong>当前难度每局最多 ${diffCfg.skipLimit} 次</strong>）。注意：跳过的题目会<strong>记录为错误</strong>，并在结束结算弹窗中列出供你复盘！`;
     tutorialActionRow.innerHTML =
       '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">去打倒第一只僵尸 →</button>';
     document.getElementById("btn-tutorial-next").onclick = () => {
@@ -2480,11 +3932,19 @@ function updateNavigationUI() {
 
   syncVisualModeUI();
 
-  btnBack.classList.toggle("hidden", currentPage === "page-home");
+  btnBack.classList.toggle("hidden", currentPage === "page-home" || currentPage === "page-game");
+  if (btnHomeRewrite) {
+    btnHomeRewrite.classList.toggle("hidden", currentPage !== "page-home");
+  }
   btnSettings.classList.toggle("hidden", currentPage === "page-home" || currentPage === "page-settings");
   btnPause.classList.toggle(
     "hidden",
-    currentPage !== "page-game" || isOriginal || state.isGameOver || state.tutorialActive || state.isCountingDown
+    currentPage !== "page-game" ||
+      isOriginal ||
+      state.isGameOver ||
+      state.tutorialActive ||
+      state.isCountingDown ||
+      state.isStageBannerOpen
   );
   btnFinishOriginal.classList.toggle(
     "hidden",
@@ -2504,13 +3964,23 @@ function updateNavigationUI() {
     window.SurvivorEngine.stop();
     syncHomeRewriteUI();
     syncBestKillsUI();
+    startHomeMainHeroAnimation();
   } else if (currentPage === "page-visual-mode") {
     cancelCountdown();
     stopPlayTimerLoop();
     window.SurvivorEngine.stop();
+    setBestKillsAccordionOpen(false);
+    syncDifficultyUI();
     syncBestKillsUI();
     syncRewriteBanners();
     startHomeHeroAnimation();
+  } else if (currentPage === "page-modes") {
+    cancelCountdown();
+    if (window.SurvivorEngine.running) {
+      window.SurvivorEngine.pause();
+    }
+    syncDifficultyUI();
+    syncBestKillsUI();
   } else if (currentPage === "page-history") {
     cancelCountdown();
     stopPlayTimerLoop();
@@ -2530,6 +4000,13 @@ function updateNavigationUI() {
       centerActiveSlot(true);
       if (state.tutorialActive && !isOriginal) renderTutorialStep();
     });
+  } else if (currentPage === "page-settings") {
+    cancelCountdown();
+    if (window.SurvivorEngine.running) {
+      window.SurvivorEngine.pause();
+    }
+    renderCharacterSelector();
+    startSettingsHeroAnimation();
   } else {
     cancelCountdown();
     if (window.SurvivorEngine.running) {
@@ -2538,11 +4015,15 @@ function updateNavigationUI() {
   }
 
   if (currentPage !== "page-game") {
+    state.isPaused = false;
+    state.isQuitConfirmOpen = false;
     overlayPause.classList.add("hidden");
+    if (overlayQuitConfirm) overlayQuitConfirm.classList.add("hidden");
     overlayGameover.classList.add("hidden");
     if (skipRevealToast) skipRevealToast.classList.add("hidden");
     stopSpeech();
   }
+  PregameBgSlideshow.syncVisibility(currentPage);
   syncBgmPlayback();
 }
 
@@ -2569,7 +4050,90 @@ function navigateBack() {
   }
 }
 
+function recordExitedRunToHistory() {
+  if (state.runSavedToHistory || state.tutorialActive) return;
+  const durationSeconds = Math.floor(state.elapsedMs / 1000);
+  const kills = state.visualMode === "game" ? window.SurvivorEngine.kills || 0 : 0;
+  const stage = state.visualMode === "game" ? window.SurvivorEngine.wave || state.currentStage || 1 : state.currentChunkId;
+
+  if (state.missedWords.length > 0) {
+    addWordsToRewriteQueue(state.missedWords);
+  }
+  if (state.missedWords.length > 0 || state.totalAnsweredInRun > 0 || kills > 0) {
+    state.runSavedToHistory = true;
+    savePracticeRecord({
+      visualMode: state.visualMode,
+      difficulty: state.difficulty,
+      dictationMode: state.currentMode,
+      isRewriteSession: state.practiceTarget === "rewrite",
+      exitedEarly: true,
+      kills,
+      completedCount: state.totalAnsweredInRun,
+      wave: stage,
+      score: state.score,
+      maxStreak: state.maxStreak,
+      durationSeconds,
+      missedWords: state.missedWords.map((w) => ({ ...w }))
+    });
+  }
+}
+
+function openQuitConfirmModal() {
+  if (!overlayQuitConfirm || state.isGameOver) return;
+  state.isQuitConfirmOpen = true;
+  if (quitConfirmDesc) {
+    if (state.missedWords.length > 0) {
+      quitConfirmDesc.textContent = `本局已有 ${state.missedWords.length} 个答错或跳过的单词，退出后仍会计入历史记录与待重写列表。`;
+    } else {
+      quitConfirmDesc.textContent = "退出后将返回上一页，本局答错或跳过的单词仍会计入历史记录。";
+    }
+  }
+  overlayQuitConfirm.classList.remove("hidden");
+}
+
+function closeQuitConfirmModal() {
+  state.isQuitConfirmOpen = false;
+  if (overlayQuitConfirm) overlayQuitConfirm.classList.add("hidden");
+}
+
+function confirmQuitGame() {
+  closeQuitConfirmModal();
+  if (nextQuestionTimerId) {
+    clearTimeout(nextQuestionTimerId);
+    nextQuestionTimerId = null;
+  }
+  state.pendingNextQuestionAfterStageIntro = false;
+  recordExitedRunToHistory();
+  cancelCountdown();
+  stopPlayTimerLoop();
+  BgmPlayer.stop();
+  AmbientSfxPlayer.stop();
+  stopSpeech();
+  state.isPaused = false;
+  overlayPause.classList.add("hidden");
+  iconPause.classList.remove("hidden");
+  iconPlay.classList.add("hidden");
+  if (document.activeElement === mobileInput) mobileInput.blur();
+  navigateBack();
+}
+
+function hasPendingRewriteWords(record) {
+  if (!record || !Array.isArray(record.missedWords) || record.missedWords.length === 0) {
+    return false;
+  }
+  const pendingSet = new Set(state.rewriteQueue.map((w) => (w.en || "").toLowerCase()));
+  return record.missedWords.some((mw) => pendingSet.has((mw.en || "").toLowerCase()));
+}
+
+function canClearHistoryRecord(record) {
+  return !hasPendingRewriteWords(record);
+}
+
 function navigateHome() {
+  if (state.history.includes("page-game") && !state.isGameOver && !state.tutorialActive) {
+    recordExitedRunToHistory();
+  }
+  closeQuitConfirmModal();
   state.tutorialActive = false;
   state.tutorialRushTriggered = false;
   syncTapFrenzyUI(false);
@@ -2698,20 +4262,7 @@ function renderHistoryPage() {
         const countSuffix = item.wrongCount > 1 ? ` ×${item.wrongCount}` : "";
         badge.textContent = (isSkipped ? "跳过" : "答错") + countSuffix;
 
-        const dismissBtn = document.createElement("button");
-        dismissBtn.type = "button";
-        dismissBtn.className = "rewrite-dismiss-btn";
-        dismissBtn.title = "标记已掌握并移出列表";
-        dismissBtn.textContent = "✓";
-        dismissBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          playKeystrokeSound(false);
-          removeWordFromRewriteQueue(item.en);
-          renderHistoryPage();
-        });
-
         right.appendChild(badge);
-        right.appendChild(dismissBtn);
         row.appendChild(main);
         row.appendChild(right);
         rewriteListEl.appendChild(row);
@@ -2723,6 +4274,31 @@ function renderHistoryPage() {
   if (recordsListEl) {
     recordsListEl.innerHTML = "";
     if (recordsToolbar) recordsToolbar.classList.toggle("hidden", recordCount === 0);
+
+    const clearableCount = state.historyRecords.filter(canClearHistoryRecord).length;
+    const lockedCount = recordCount - clearableCount;
+
+    if (btnClearRecords) {
+      btnClearRecords.disabled = clearableCount === 0;
+      if (clearableCount === 0) {
+        btnClearRecords.textContent = "需先完成重写";
+        btnClearRecords.title = "存在未完成重写的错题记录，完成重写后才可清除";
+      } else if (lockedCount > 0) {
+        btnClearRecords.textContent = `清空已重写 (${clearableCount})`;
+        btnClearRecords.title = "仅清除已完成重写或无错题的记录，未重写记录将保留";
+      } else {
+        btnClearRecords.textContent = "清空记录";
+        btnClearRecords.title = "清空全部已完成重写的练习记录";
+      }
+    }
+
+    if (recordsToolbarTip) {
+      if (lockedCount > 0) {
+        recordsToolbarTip.textContent = `有 ${lockedCount} 条记录尚未完成重写，完成重写后才可清除`;
+      } else {
+        recordsToolbarTip.textContent = "保留最近 50 次练习记录（已完成重写的记录可清除）";
+      }
+    }
 
     if (recordCount === 0) {
       const empty = document.createElement("div");
@@ -2765,11 +4341,39 @@ function renderHistoryPage() {
         modeBadge.textContent = MODE_SHORT_NAMES[rec.dictationMode] || `Mode ${rec.dictationMode}`;
         badges.appendChild(modeBadge);
 
+        if (rec.difficulty && DIFFICULTY_PRESETS[rec.difficulty]) {
+          const diffBadge = document.createElement("span");
+          diffBadge.className = "record-badge is-difficulty";
+          diffBadge.innerHTML = `${getZombieHeadSvg(rec.difficulty)}<span>${DIFFICULTY_PRESETS[rec.difficulty].label}</span>`;
+          badges.appendChild(diffBadge);
+        }
+
         if (rec.isRewriteSession) {
           const rwBadge = document.createElement("span");
           rwBadge.className = "record-badge is-rewrite";
           rwBadge.textContent = "重写练习";
           badges.appendChild(rwBadge);
+        }
+
+        if (rec.exitedEarly) {
+          const exitBadge = document.createElement("span");
+          exitBadge.className = "record-badge is-exited";
+          exitBadge.textContent = "中途退出";
+          badges.appendChild(exitBadge);
+        }
+
+        const recordHasPending = hasPendingRewriteWords(rec);
+        const recMissedCount = Array.isArray(rec.missedWords) ? rec.missedWords.length : 0;
+        if (recordHasPending) {
+          const lockBadge = document.createElement("span");
+          lockBadge.className = "record-badge is-locked";
+          lockBadge.textContent = "🔒 尚未重写";
+          badges.appendChild(lockBadge);
+        } else if (recMissedCount > 0) {
+          const doneBadge = document.createElement("span");
+          doneBadge.className = "record-badge is-cleared-ok";
+          doneBadge.textContent = "✅ 已重写";
+          badges.appendChild(doneBadge);
         }
 
         const timeEl = document.createElement("span");
@@ -2785,7 +4389,7 @@ function renderHistoryPage() {
         const primaryMetric =
           rec.visualMode === "original"
             ? `<span>完成 <strong>${rec.completedCount || 0}</strong> 题</span>`
-            : `<span>击杀 <strong>${rec.kills || 0}</strong></span><span>第 <strong>${rec.wave || 1}</strong> 波</span>`;
+            : `<span>击杀 <strong>${rec.kills || 0}</strong></span><span>STAGE <strong>${rec.wave || 1}</strong></span>`;
         const missedCount = Array.isArray(rec.missedWords) ? rec.missedWords.length : 0;
         metrics.innerHTML =
           primaryMetric +
@@ -2833,7 +4437,7 @@ function renderHistoryPage() {
 }
 
 function setPaused(paused) {
-  if (state.isGameOver || state.tutorialActive || state.isCountingDown) return;
+  if (state.isGameOver || state.tutorialActive || state.isCountingDown || state.isStageBannerOpen) return;
   state.isPaused = paused;
   lastTimerTick = performance.now();
   overlayPause.classList.toggle("hidden", !paused);
@@ -2844,6 +4448,7 @@ function setPaused(paused) {
     window.SurvivorEngine.pause();
     stopSpeech();
   } else {
+    closeQuitConfirmModal();
     window.SurvivorEngine.resume();
   }
   syncBgmPlayback();
@@ -2893,7 +4498,7 @@ function updateDividerUI() {
   } else {
     const tier = getActiveWordLengthTier();
     const sourceTag = state.vocabSource === "malaysia" ? "大马常用" : `词典Lv.${state.currentChunkId}`;
-    const stageTag = state.visualMode === "game" ? `第${state.currentStage}关 · ` : "";
+    const stageTag = state.visualMode === "game" ? `STAGE ${state.currentStage} · ` : "";
     dividerLevelBadge.textContent = `${stageTag}${sourceTag} · ${tier.label}`;
   }
   dividerStreak.textContent = `🔥 ${state.streak} 连击`;
@@ -2914,18 +4519,20 @@ function recordMissedWord(q, reason = "mistake") {
 
 function updateSkipButtonUI() {
   if (!btnSkipQuestion) return;
+  const diffCfg = getActiveDifficultyConfig();
+  const maxSkips = diffCfg.skipLimit;
   if (state.visualMode === "game") {
-    const remaining = Math.max(0, MAX_SKIPS_PER_RUN - state.skipsUsed);
+    const remaining = Math.max(0, maxSkips - state.skipsUsed);
     const exhausted = remaining <= 0;
     if (skipBtnLabel) {
-      skipBtnLabel.textContent = `跳过 ${remaining}/${MAX_SKIPS_PER_RUN}`;
+      skipBtnLabel.textContent = `跳过 ${remaining}/${maxSkips}`;
     }
     btnSkipQuestion.disabled = exhausted;
     btnSkipQuestion.classList.toggle("is-exhausted", exhausted);
     btnSkipQuestion.classList.toggle("is-low", remaining === 1);
     btnSkipQuestion.title = exhausted
-      ? `本局跳过次数已用完（上限 ${MAX_SKIPS_PER_RUN} 次）`
-      : `不会可跳过（触发僵尸暴走并记为错误，本局剩余 ${remaining}/${MAX_SKIPS_PER_RUN} 次）`;
+      ? `本局跳过次数已用完（上限 ${maxSkips} 次）`
+      : `不会可跳过（将记为错误，本局剩余 ${remaining}/${maxSkips} 次）`;
   } else {
     if (skipBtnLabel) {
       skipBtnLabel.textContent = "跳过";
@@ -2937,10 +4544,10 @@ function updateSkipButtonUI() {
 }
 
 let skipToastTimer = null;
-function showSkipRevealToast(answerEn, remaining = null) {
+function showSkipRevealToast(answerEn, remaining = null, maxSkips = null) {
   if (!skipRevealToast) return;
-  if (remaining === 0) {
-    skipRevealToast.textContent = `已跳过（本局 5 次已用完）· 答案：${answerEn}`;
+  if (remaining === 0 && typeof maxSkips === "number") {
+    skipRevealToast.textContent = `已跳过（本局 ${maxSkips} 次已用完）· 答案：${answerEn}`;
   } else if (typeof remaining === "number") {
     skipRevealToast.textContent = `已跳过（记为错误 · 剩 ${remaining} 次）· 答案：${answerEn}`;
   } else {
@@ -2960,6 +4567,7 @@ function skipCurrentQuestion() {
     state.isTransitioning ||
     state.isPaused ||
     state.isCountingDown ||
+    state.isStageBannerOpen ||
     state.isTapFrenzy ||
     state.isGameOver ||
     state.tutorialActive
@@ -2969,25 +4577,38 @@ function skipCurrentQuestion() {
   const q = state.currentQuestion;
   if (!q) return;
 
+  const diffCfg = getActiveDifficultyConfig();
   const isGameMode = state.visualMode === "game";
-  if (isGameMode && state.skipsUsed >= MAX_SKIPS_PER_RUN) {
+  const now = performance.now();
+  if (isGameMode && state.lastSkipAt > 0 && now - state.lastSkipAt < (diffCfg.skipCooldownMs || 1800)) {
+    return;
+  }
+
+  const maxSkips = diffCfg.skipLimit;
+  if (isGameMode && state.skipsUsed >= maxSkips) {
     updateSkipButtonUI();
     return;
   }
 
   let remaining = null;
   if (isGameMode) {
+    state.lastSkipAt = now;
     state.skipsUsed++;
-    remaining = Math.max(0, MAX_SKIPS_PER_RUN - state.skipsUsed);
+    remaining = Math.max(0, maxSkips - state.skipsUsed);
     updateSkipButtonUI();
-    window.SurvivorEngine.onWrongInput();
+    if (diffCfg.skipTriggersRush) {
+      window.SurvivorEngine.onWrongInput({
+        isSkip: true,
+        extraSpawn: diffCfg.skipExtraSpawn || 0
+      });
+    }
   }
 
   playKeystrokeSound(true);
   state.streak = 0;
   recordMissedWord(q, "skipped");
   updateDividerUI();
-  showSkipRevealToast(q.en, remaining);
+  showSkipRevealToast(q.en, remaining, maxSkips);
 
   if (state.practiceTarget === "rewrite" && state.rewriteSessionWords.length > 0) {
     state.rewriteSessionIndex++;
@@ -3014,15 +4635,23 @@ function skipCurrentQuestion() {
 function startGameMode(mode, options = {}) {
   const isOriginal = state.visualMode === "original";
   const isRewrite = state.practiceTarget === "rewrite";
+  const diffCfg = getActiveDifficultyConfig();
   const shouldRunTutorial =
     !isOriginal && !isRewrite && (Boolean(options.forceTutorial) || !hasCompletedTutorial());
 
   cancelCountdown();
+  if (nextQuestionTimerId) {
+    clearTimeout(nextQuestionTimerId);
+    nextQuestionTimerId = null;
+  }
+  state.pendingNextQuestionAfterStageIntro = false;
   state.currentMode = mode;
+  state.currentChunkId = 1;
   state.currentStage = 1;
   state.score = 0;
   state.streak = 0;
   state.maxStreak = 0;
+  state.bestKills = state.bestKillsByDifficulty[state.difficulty] || 0;
   state.runStartBestKills = state.bestKills;
   state.elapsedMs = 0;
   state.totalAnsweredInRun = 0;
@@ -3030,12 +4659,18 @@ function startGameMode(mode, options = {}) {
   state.usedWordsInRun = new Set();
   state.queuedNextQuestion = null;
   state.missedWords = [];
+  state.wrongCountOnCurrent = 0;
   state.skipsUsed = 0;
+  state.lastSkipAt = 0;
   state.isPaused = false;
+  state.isQuitConfirmOpen = false;
   state.isCountingDown = false;
+  state.isStageBannerOpen = false;
   state.isTapFrenzy = false;
   state.isGameOver = false;
+  state.runSavedToHistory = false;
   syncTapFrenzyUI(false);
+  closeQuitConfirmModal();
   state.isTransitioning = false;
   state.tutorialActive = shouldRunTutorial;
 
@@ -3076,6 +4711,8 @@ function startGameMode(mode, options = {}) {
 
   updateDividerUI();
   updateSkipButtonUI();
+  updateDeviceHint();
+  syncDifficultyUI();
   updateTimerDisplay();
   startPlayTimerLoop();
 
@@ -3090,10 +4727,12 @@ function startGameMode(mode, options = {}) {
   }
 
   window.SurvivorEngine.setHero(state.studentProfile.heroId);
+  window.SurvivorEngine.setCharacterParts(state.studentProfile.characterParts);
   window.SurvivorEngine.setCustomAvatar(state.studentProfile.avatarUrl);
   window.SurvivorEngine.start({
     tutorialMode: shouldRunTutorial,
-    waitForCountdown: !shouldRunTutorial
+    waitForCountdown: !shouldRunTutorial,
+    difficultyConfig: diffCfg
   });
 
   if (shouldRunTutorial) {
@@ -3102,10 +4741,13 @@ function startGameMode(mode, options = {}) {
   } else {
     tutorialOverlay.classList.add("hidden");
     loadQuestion(null, { silent: true });
-    runStartCountdown(() => {
-      window.SurvivorEngine.beginLiveWave();
-      replayCurrentQuestionAudio();
-    });
+    runStartCountdown(
+      () => {
+        window.SurvivorEngine.beginLiveWave();
+        replayCurrentQuestionAudio();
+      },
+      { showStageIntro: true }
+    );
   }
 }
 
@@ -3158,7 +4800,9 @@ function handleQuestionComplete() {
   state.isTransitioning = true;
   state.streak = state.hadMistakeOnCurrent ? 1 : state.streak + 1;
   state.maxStreak = Math.max(state.maxStreak, state.streak);
-  const bonus = state.streak >= 5 ? 150 : 100;
+  const diffCfg = getActiveDifficultyConfig();
+  const baseBonus = state.streak >= 5 ? 150 : 100;
+  const bonus = Math.round(baseBonus * (diffCfg.scoreMultiplier || 1.0));
   state.score += bonus;
 
   // If player cleanly answered a word in Rewrite Practice without mistake, clear it from pending queue
@@ -3196,17 +4840,66 @@ function handleQuestionComplete() {
     return;
   }
 
-  setTimeout(() => {
-    if (!state.isGameOver) {
-      advanceToNextQuestion();
+  if (nextQuestionTimerId) {
+    clearTimeout(nextQuestionTimerId);
+    nextQuestionTimerId = null;
+  }
+
+  const isFinalRewriteWord =
+    state.practiceTarget === "rewrite" &&
+    state.rewriteSessionWords.length > 0 &&
+    state.rewriteSessionIndex + 1 >= state.rewriteSessionWords.length;
+
+  // If this shot is clearing the final zombie of the Stage, wait for the Stage Banner to finish
+  // before loading & speaking the next word so the player never starts typing mid-transition!
+  if (
+    !isFinalRewriteWord &&
+    state.visualMode === "game" &&
+    window.SurvivorEngine &&
+    typeof window.SurvivorEngine.isStageTransitionPending === "function" &&
+    window.SurvivorEngine.isStageTransitionPending()
+  ) {
+    state.pendingNextQuestionAfterStageIntro = true;
+    return;
+  }
+
+  nextQuestionTimerId = setTimeout(() => {
+    nextQuestionTimerId = null;
+    if (state.isGameOver) return;
+    if (
+      state.isStageBannerOpen ||
+      (state.visualMode === "game" &&
+        window.SurvivorEngine &&
+        typeof window.SurvivorEngine.isStageTransitionPending === "function" &&
+        window.SurvivorEngine.isStageTransitionPending())
+    ) {
+      state.pendingNextQuestionAfterStageIntro = true;
+      return;
     }
+    advanceToNextQuestion();
   }, 420);
 }
 
-function handleGameOver(kills, wave, isOriginalFinish = false, isRewriteComplete = false) {
+function handleGameOver(kills, wave, isOriginalFinish = false, isRewriteComplete = false, isTimeUp = false) {
   cancelCountdown();
+  if (nextQuestionTimerId) {
+    clearTimeout(nextQuestionTimerId);
+    nextQuestionTimerId = null;
+  }
+  state.pendingNextQuestionAfterStageIntro = false;
   stopPlayTimerLoop();
   BgmPlayer.stop();
+  // Halt battlefield 60fps loop & screen shake cleanly so Game Over modal never jitters or overheats GPU
+  if (window.SurvivorEngine) {
+    window.SurvivorEngine.shakeTime = 0;
+    window.SurvivorEngine.gameOver = true;
+    if (window.SurvivorEngine.running) {
+      window.SurvivorEngine.stop();
+    }
+    if (state.visualMode === "game") {
+      window.SurvivorEngine.render();
+    }
+  }
   state.isGameOver = true;
   state.isPaused = false;
   syncTapFrenzyUI(false);
@@ -3219,6 +4912,20 @@ function handleGameOver(kills, wave, isOriginalFinish = false, isRewriteComplete
   const durationSeconds = Math.floor(state.elapsedMs / 1000);
   if (statDuration) {
     statDuration.textContent = formatDuration(durationSeconds);
+  }
+
+  const diffCfg = getActiveDifficultyConfig();
+  if (gameoverDiffIcon) {
+    gameoverDiffIcon.innerHTML = getZombieHeadSvg(diffCfg.id);
+  }
+  if (gameoverDiffLabel) {
+    gameoverDiffLabel.textContent = diffCfg.fullLabel;
+  }
+  if (gameoverDiffBadge) {
+    gameoverDiffBadge.classList.toggle("hidden", state.practiceTarget === "rewrite");
+  }
+  if (statZombieIcon) {
+    statZombieIcon.innerHTML = getZombieHeadSvg(diffCfg.id);
   }
 
   if (isRewriteComplete) {
@@ -3235,9 +4942,9 @@ function handleGameOver(kills, wave, isOriginalFinish = false, isRewriteComplete
     if (statZombieIcon) statZombieIcon.classList.toggle("hidden", state.visualMode !== "game");
     if (statBestKillsRow) statBestKillsRow.classList.add("hidden");
   } else if (isOriginalFinish) {
-    gameoverBadge.textContent = "练习完成";
+    gameoverBadge.textContent = isTimeUp ? "时间到" : "练习完成";
     gameoverBadge.classList.add("is-success");
-    gameoverTitle.textContent = "简洁模式结算";
+    gameoverTitle.textContent = isTimeUp ? "5 分钟练习完成" : "简洁模式结算";
     statLabelKills.textContent = "完成题数";
     statLabelWave.textContent = "词库等级";
     statKills.textContent = String(state.totalAnsweredInRun);
@@ -3246,6 +4953,7 @@ function handleGameOver(kills, wave, isOriginalFinish = false, isRewriteComplete
     if (statBestKillsRow) statBestKillsRow.classList.add("hidden");
   } else {
     updateBestKillsIfHigher(kills);
+    const currentBest = state.bestKillsByDifficulty[state.difficulty] || 0;
     const isNewBest = kills > 0 && kills > state.runStartBestKills;
 
     gameoverBadge.textContent = "防线失守";
@@ -3254,35 +4962,69 @@ function handleGameOver(kills, wave, isOriginalFinish = false, isRewriteComplete
     statLabelKills.textContent = "击杀僵尸";
     statLabelWave.textContent = "到达关卡";
     statKills.textContent = String(kills);
-    statWave.textContent = `第 ${wave} 关`;
+    statWave.textContent = `STAGE ${wave}`;
     if (statZombieIcon) statZombieIcon.classList.remove("hidden");
     if (statBestKillsRow) statBestKillsRow.classList.remove("hidden");
-    if (statBestKillsVal) statBestKillsVal.textContent = String(state.bestKills);
+    if (statBestKillsVal) statBestKillsVal.textContent = String(currentBest);
     if (statNewBestTag) statNewBestTag.classList.toggle("hidden", !isNewBest);
   }
 
-  // Persist missed/skipped words into Rewrite Queue & save run into History
-  if (state.missedWords.length > 0) {
-    addWordsToRewriteQueue(state.missedWords);
+  // Gentle dynamic difficulty suggestion when appropriate
+  if (gameoverDiffTip && gameoverDiffTipText && btnGameoverSwitchDiff) {
+    let tipText = "";
+    let tipBtn = "";
+    let targetDiff = null;
+    if (!isOriginalFinish && !isRewriteComplete) {
+      if (state.difficulty === "easy" && kills >= 20 && state.missedWords.length <= 2) {
+        tipText = "太轻松啦！要不要挑战【普通模式】赢取更高积分？";
+        tipBtn = "切换普通模式 →";
+        targetDiff = "normal";
+      } else if (state.difficulty === "normal" && kills <= 4 && durationSeconds <= 45) {
+        tipText = "节奏有点快？可以先在【简单模式】热热身！";
+        tipBtn = "试试简单模式";
+        targetDiff = "easy";
+      } else if (state.difficulty === "hard" && kills <= 3 && durationSeconds <= 35) {
+        tipText = "困难模式尸潮很凶猛，先去【普通模式】稳住手感？";
+        tipBtn = "切回普通模式";
+        targetDiff = "normal";
+      }
+    }
+    if (targetDiff) {
+      gameoverDiffTipText.textContent = tipText;
+      btnGameoverSwitchDiff.textContent = tipBtn;
+      btnGameoverSwitchDiff.dataset.targetDifficulty = targetDiff;
+      gameoverDiffTip.classList.remove("hidden");
+    } else {
+      gameoverDiffTip.classList.add("hidden");
+    }
   }
-  if (
-    state.totalAnsweredInRun > 0 ||
-    state.missedWords.length > 0 ||
-    kills > 0 ||
-    durationSeconds >= 3
-  ) {
-    savePracticeRecord({
-      visualMode: state.visualMode,
-      dictationMode: state.currentMode,
-      isRewriteSession: state.practiceTarget === "rewrite",
-      kills: state.visualMode === "game" ? kills : 0,
-      completedCount: state.totalAnsweredInRun,
-      wave: state.visualMode === "game" ? wave : state.currentChunkId,
-      score: state.score,
-      maxStreak: state.maxStreak,
-      durationSeconds,
-      missedWords: state.missedWords.map((w) => ({ ...w }))
-    });
+
+  // Persist missed/skipped words into Rewrite Queue & save run into History
+  if (!state.runSavedToHistory) {
+    state.runSavedToHistory = true;
+    if (state.missedWords.length > 0) {
+      addWordsToRewriteQueue(state.missedWords);
+    }
+    if (
+      state.totalAnsweredInRun > 0 ||
+      state.missedWords.length > 0 ||
+      kills > 0 ||
+      durationSeconds >= 3
+    ) {
+      savePracticeRecord({
+        visualMode: state.visualMode,
+        difficulty: state.difficulty,
+        dictationMode: state.currentMode,
+        isRewriteSession: state.practiceTarget === "rewrite",
+        kills: state.visualMode === "game" ? kills : 0,
+        completedCount: state.totalAnsweredInRun,
+        wave: state.visualMode === "game" ? wave : state.currentChunkId,
+        score: state.score,
+        maxStreak: state.maxStreak,
+        durationSeconds,
+        missedWords: state.missedWords.map((w) => ({ ...w }))
+      });
+    }
   }
 
   statStreak.textContent = String(state.maxStreak);
@@ -3323,9 +5065,11 @@ function handleGameOver(kills, wave, isOriginalFinish = false, isRewriteComplete
   emitSessionComplete({
     studentId: state.studentProfile.studentId,
     visualMode: state.visualMode,
+    difficulty: state.difficulty,
     dictationMode: state.currentMode,
     kills: isOriginalFinish ? 0 : kills,
-    bestKills: state.bestKills,
+    bestKills: state.bestKillsByDifficulty[state.difficulty] || 0,
+    bestKillsByDifficulty: { ...state.bestKillsByDifficulty },
     completedCount: state.totalAnsweredInRun,
     durationSeconds,
     wave: isOriginalFinish ? state.currentChunkId : wave,
@@ -3371,6 +5115,7 @@ function prefetchNextQuestionAudio() {
 function loadQuestion(overrideQuestion = null, options = {}) {
   state.isTransitioning = false;
   state.hadMistakeOnCurrent = false;
+  state.wrongCountOnCurrent = 0;
 
   let q = overrideQuestion;
   if (!q) {
@@ -3491,6 +5236,20 @@ function renderLetterSlots(target) {
   });
 
   updateActiveSlot(true);
+  applyEasyFirstLetterHint();
+}
+
+function applyEasyFirstLetterHint() {
+  if (state.tutorialActive || state.slotElements.length === 0) return;
+  const diffCfg = getActiveDifficultyConfig();
+  const firstSlot = state.slotElements[0];
+  if (!firstSlot) return;
+  if (diffCfg.firstLetterHint && state.typedChars.length === 0 && !firstSlot.classList.contains("wrong")) {
+    firstSlot.textContent = firstSlot.dataset.expected;
+    firstSlot.classList.add("easy-hint");
+  } else if (firstSlot.classList.contains("easy-hint") && state.typedChars.length > 0) {
+    firstSlot.classList.remove("easy-hint");
+  }
 }
 
 function centerActiveSlot(instant = false) {
@@ -3530,6 +5289,7 @@ function handleTypingKey(key) {
     state.isTransitioning ||
     state.isPaused ||
     state.isCountingDown ||
+    state.isStageBannerOpen ||
     state.isTapFrenzy ||
     state.isGameOver ||
     (state.tutorialActive && !isTutorialInteractiveStep())
@@ -3573,9 +5333,10 @@ function handleTypingKey(key) {
       state.typedChars.pop();
       const slot = state.slotElements[state.typedChars.length];
       slot.textContent = "";
-      slot.classList.remove("filled", "wrong", "correct", "tutorial-ghost");
+      slot.classList.remove("filled", "wrong", "correct", "tutorial-ghost", "easy-hint");
       updateActiveSlot(false);
       updateTutorialTypingGuidance();
+      applyEasyFirstLetterHint();
     }
     return;
   }
@@ -3593,7 +5354,7 @@ function handleTypingKey(key) {
     playKeystrokeSound(false);
     state.typedChars.push(typedChar);
     slot.textContent = typedChar;
-    slot.classList.remove("wrong", "tutorial-ghost");
+    slot.classList.remove("wrong", "tutorial-ghost", "easy-hint");
     slot.classList.add("filled");
     updateActiveSlot(false);
 
@@ -3610,14 +5371,17 @@ function handleTypingKey(key) {
   } else {
     playKeystrokeSound(true);
     state.streak = 0;
+    state.wrongCountOnCurrent++;
     recordMissedWord(state.currentQuestion);
     updateDividerUI();
 
     if (state.visualMode === "game" && !state.tutorialActive) {
-      window.SurvivorEngine.onWrongInput();
+      window.SurvivorEngine.onWrongInput({
+        consecutiveWrong: state.wrongCountOnCurrent
+      });
     }
 
-    slot.classList.remove("tutorial-ghost");
+    slot.classList.remove("tutorial-ghost", "easy-hint");
     slot.textContent = typedChar;
     slot.classList.add("wrong");
     setTimeout(() => {
@@ -3625,6 +5389,7 @@ function handleTypingKey(key) {
         slot.textContent = "";
         slot.classList.remove("wrong");
         updateTutorialTypingGuidance();
+        applyEasyFirstLetterHint();
       }
     }, 260);
   }
@@ -3655,13 +5420,14 @@ function setupMode4Choices(correctQuestion) {
 
     playBtn.onclick = (e) => {
       e.stopPropagation();
-      if (state.isPaused || state.isCountingDown || state.isTapFrenzy || state.isGameOver || (state.tutorialActive && !isTutorialInteractiveStep())) return;
+      if (state.isPaused || state.isCountingDown || state.isStageBannerOpen || state.isTapFrenzy || state.isGameOver || (state.tutorialActive && !isTutorialInteractiveStep())) return;
       playKeystrokeSound(false);
       speakText(option.en, "en-US");
     };
 
     selectBtn.onclick = () => {
-      if (state.isTransitioning || state.isPaused || state.isCountingDown || state.isTapFrenzy || state.isGameOver || (state.tutorialActive && !isTutorialInteractiveStep())) {
+      selectBtn.blur();
+      if (state.isTransitioning || state.isPaused || state.isCountingDown || state.isStageBannerOpen || state.isTapFrenzy || state.isGameOver || (state.tutorialActive && !isTutorialInteractiveStep())) {
         return;
       }
 
@@ -3688,10 +5454,13 @@ function setupMode4Choices(correctQuestion) {
       } else {
         playKeystrokeSound(true);
         state.streak = 0;
+        state.wrongCountOnCurrent++;
         recordMissedWord(correctQuestion);
         updateDividerUI();
         if (state.visualMode === "game" && !state.tutorialActive) {
-          window.SurvivorEngine.onWrongInput();
+          window.SurvivorEngine.onWrongInput({
+            consecutiveWrong: state.wrongCountOnCurrent
+          });
         }
 
         card.classList.add("wrong");
@@ -3709,9 +5478,15 @@ function setupMode4Choices(correctQuestion) {
 function updateDeviceHint() {
   const isTouch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
   if (typingShortcutHintEl) {
-    typingShortcutHintEl.textContent = isTouch
-      ? "轻点轨道呼出键盘 · 点按钮重播发音"
-      : "按 Tab 重播发音 · 直接键盘输入";
+    if (state.currentMode === 2) {
+      typingShortcutHintEl.textContent = isTouch
+        ? "轻点轨道呼出键盘输入拼写"
+        : "直接键盘输入拼写";
+    } else {
+      typingShortcutHintEl.textContent = isTouch
+        ? "轻点轨道呼出键盘 · 点按钮重播发音"
+        : "按 Tab 重播发音 · 直接键盘输入";
+    }
   }
 }
 
@@ -3822,19 +5597,13 @@ if (btnStartRewriteAll) {
   });
 }
 
-if (btnClearRewrite) {
-  btnClearRewrite.addEventListener("click", () => {
-    playKeystrokeSound(false);
-    state.rewriteQueue = [];
-    saveRewriteQueue();
-    renderHistoryPage();
-  });
-}
-
 if (btnClearRecords) {
   btnClearRecords.addEventListener("click", () => {
+    const clearableCount = state.historyRecords.filter(canClearHistoryRecord).length;
+    if (clearableCount === 0) return;
     playKeystrokeSound(false);
-    state.historyRecords = [];
+    // Keep any record that still has un-rewritten missed words!
+    state.historyRecords = state.historyRecords.filter((rec) => !canClearHistoryRecord(rec));
     saveHistoryRecords();
     renderHistoryPage();
   });
@@ -3872,10 +5641,12 @@ btnBack.addEventListener("click", () => {
   navigateBack();
 });
 
-btnHome.addEventListener("click", () => {
-  playKeystrokeSound(false);
-  navigateHome();
-});
+if (btnHome) {
+  btnHome.addEventListener("click", () => {
+    playKeystrokeSound(false);
+    navigateHome();
+  });
+}
 
 btnResumeFromSettings.addEventListener("click", () => {
   playKeystrokeSound(false);
@@ -3917,8 +5688,32 @@ btnResume.addEventListener("click", () => {
 
 btnPauseRestart.addEventListener("click", () => {
   playKeystrokeSound(false);
+  if (state.missedWords.length > 0) {
+    recordExitedRunToHistory();
+  }
   startGameMode(state.currentMode);
 });
+
+if (btnPauseQuit) {
+  btnPauseQuit.addEventListener("click", () => {
+    playKeystrokeSound(false);
+    openQuitConfirmModal();
+  });
+}
+
+if (btnQuitCancel) {
+  btnQuitCancel.addEventListener("click", () => {
+    playKeystrokeSound(false);
+    closeQuitConfirmModal();
+  });
+}
+
+if (btnQuitConfirm) {
+  btnQuitConfirm.addEventListener("click", () => {
+    playKeystrokeSound(false);
+    confirmQuitGame();
+  });
+}
 
 btnRetry.addEventListener("click", () => {
   playKeystrokeSound(false);
@@ -3940,6 +5735,61 @@ if (btnGameoverHistory) {
   });
 }
 
+if (btnGameoverSwitchDiff) {
+  btnGameoverSwitchDiff.addEventListener("click", () => {
+    const targetDiff = btnGameoverSwitchDiff.dataset.targetDifficulty;
+    if (targetDiff && DIFFICULTY_PRESETS[targetDiff]) {
+      playKeystrokeSound(false);
+      setDifficulty(targetDiff);
+      startGameMode(state.currentMode);
+    }
+  });
+}
+
+// Best Kills Accordion on Visual Mode Page (Collapsed shows ONLY active difficulty)
+const bestKillsAccordionEl = document.getElementById("best-kills-accordion");
+const btnBestKillsToggle = document.getElementById("btn-best-kills-toggle");
+if (btnBestKillsToggle && bestKillsAccordionEl) {
+  btnBestKillsToggle.addEventListener("click", (e) => {
+    e.stopPropagation();
+    playKeystrokeSound(false);
+    const willOpen = !bestKillsAccordionEl.classList.contains("is-open");
+    setBestKillsAccordionOpen(willOpen);
+  });
+
+  document.querySelectorAll("#best-kills-panel .best-kills-row").forEach((row) => {
+    row.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const diffId = row.dataset.difficulty;
+      if (diffId && DIFFICULTY_PRESETS[diffId]) {
+        playKeystrokeSound(false);
+        setDifficulty(diffId);
+        setBestKillsAccordionOpen(false);
+      }
+    });
+  });
+
+  document.addEventListener("click", (e) => {
+    if (
+      bestKillsAccordionEl.classList.contains("is-open") &&
+      !bestKillsAccordionEl.contains(e.target)
+    ) {
+      setBestKillsAccordionOpen(false);
+    }
+  });
+}
+
+// Difficulty Selector on Mode Selection Page
+document.querySelectorAll("#difficulty-selector .difficulty-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const diffId = btn.dataset.difficulty;
+    if (diffId && DIFFICULTY_PRESETS[diffId]) {
+      playKeystrokeSound(false);
+      setDifficulty(diffId);
+    }
+  });
+});
+
 function syncBgmToggleUI() {
   if (!btnBgmToggle) return;
   btnBgmToggle.classList.toggle("active", state.bgmEnabled);
@@ -3950,6 +5800,8 @@ volumeSlider.addEventListener("input", (e) => {
   state.volume = parseFloat(e.target.value);
   volumeValueEl.textContent = `${Math.round(state.volume * 100)}%`;
   BgmPlayer.updateVolume();
+  AmbientSfxPlayer.updateVolume();
+  syncBgmPlayback();
   playKeystrokeSound(false);
 });
 
@@ -4010,13 +5862,17 @@ window.addEventListener("keydown", (e) => {
 
   if (e.key === "Escape") {
     e.preventDefault();
+    if (state.isQuitConfirmOpen) {
+      closeQuitConfirmModal();
+      return;
+    }
     if (state.visualMode === "game") {
       setPaused(!state.isPaused);
     }
     return;
   }
 
-  if (state.isPaused || state.isCountingDown || state.isTapFrenzy) return;
+  if (state.isPaused || state.isCountingDown || state.isStageBannerOpen || state.isTapFrenzy) return;
 
   if (e.key === "Tab") {
     e.preventDefault();
@@ -4064,6 +5920,9 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // Initialize UI
+hydrateStaticZombieIcons();
+syncDifficultyUI();
+syncBestKillsUI();
 updateDeviceHint();
 syncBgmToggleUI();
 syncVisualModeUI();

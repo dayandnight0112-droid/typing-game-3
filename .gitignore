@@ -1,6 +1,12 @@
 # Reference images (not needed for game runtime)
 design example/
 
+# Uncompressed raw source PNG backgrounds (runtime uses optimized background/*.jpg)
+background/*.png
+
+# Local agent skills (not needed for game runtime)
+.agents/
+
 # OS & editor artifacts
 desktop.ini
 Thumbs.db
