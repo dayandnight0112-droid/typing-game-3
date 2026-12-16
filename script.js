@@ -88,6 +88,7 @@ const state = {
   loadingChunks: {}, // chunkId -> Promise
   activePool: [...STARTER_SHORT_WORDS],
   currentQuestion: null,
+  queuedNextQuestion: null, // { question, stage } lookahead buffer for zero-latency audio preloading
   targetText: "",
   typedChars: [],
   slotElements: [],
@@ -1453,36 +1454,129 @@ function playCountdownBeep(isGo = false) {
 }
 
 // =========================================================================
-// Studio American English Pronunciation Engine (Type=2) + Zero-Chinese Fallback
+// Studio American English Pronunciation Engine + In-Memory Cache & Reliable TTS Fallback
 // =========================================================================
+const ENGLISH_AUDIO_CACHE_LIMIT = 45;
+const YOUDAO_TIMEOUT_MS = 750;
+const YOUDAO_COOLDOWN_MS = 45000;
+
+const englishAudioCache = new Map(); // normalizedWord -> { audio, status: "loading"|"ready"|"error", url }
 let activeSpeechAudio = null;
+let activeSpeechUtterance = null; // Global ref prevents Chromium mid-speech garbage collection
 let speechSeqId = 0;
 let speechFallbackTimer = null;
+let speechDeferTimer = null;
+let cachedVoices = [];
+let youdaoFailStreak = 0;
+let youdaoCooldownUntil = 0;
+
+function refreshCachedVoices() {
+  if (!("speechSynthesis" in window)) return;
+  const list = window.speechSynthesis.getVoices();
+  if (list && list.length > 0) {
+    cachedVoices = list;
+  }
+}
+
+if ("speechSynthesis" in window) {
+  refreshCachedVoices();
+  window.speechSynthesis.onvoiceschanged = refreshCachedVoices;
+}
+
+function buildYoudaoVoiceUrl(word) {
+  return `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(word.trim())}&type=2`;
+}
+
+// Persistent warm-preload cache so Mode 1, 3, and 4 play buffered words with ~0ms latency
+function preloadEnglishWordAudio(word) {
+  if (!word || typeof word !== "string") return null;
+  const trimmed = word.trim();
+  if (!trimmed) return null;
+  const key = trimmed.toLowerCase();
+
+  const existing = englishAudioCache.get(key);
+  if (existing && existing.status !== "error") {
+    return existing;
+  }
+
+  // Respect cooldown when remote endpoint is unreachable/slow
+  if (Date.now() < youdaoCooldownUntil) {
+    return null;
+  }
+
+  try {
+    const url = buildYoudaoVoiceUrl(trimmed);
+    const audio = new Audio();
+    audio.preload = "auto";
+    const entry = { audio, status: "loading", url };
+
+    const markReady = () => {
+      if (isFinite(audio.duration) && audio.duration > 0.05) {
+        entry.status = "ready";
+      } else if (audio.readyState >= 2 && (isNaN(audio.duration) || audio.duration > 0.05)) {
+        entry.status = "ready";
+      } else if (audio.readyState >= 1 && audio.duration === 0) {
+        entry.status = "error";
+      }
+    };
+
+    audio.addEventListener("loadeddata", markReady);
+    audio.addEventListener("canplaythrough", markReady);
+    audio.addEventListener("error", () => {
+      entry.status = "error";
+    });
+
+    audio.src = url;
+    audio.load();
+
+    if (englishAudioCache.size >= ENGLISH_AUDIO_CACHE_LIMIT) {
+      const oldestKey = englishAudioCache.keys().next().value;
+      if (oldestKey && englishAudioCache.get(oldestKey)?.audio !== activeSpeechAudio) {
+        englishAudioCache.delete(oldestKey);
+      }
+    }
+    englishAudioCache.set(key, entry);
+    return entry;
+  } catch (_) {
+    return null;
+  }
+}
 
 function stopSpeech() {
   speechSeqId++;
   clearTimeout(speechFallbackTimer);
+  clearTimeout(speechDeferTimer);
+  speechFallbackTimer = null;
+  speechDeferTimer = null;
+
   if (activeSpeechAudio) {
     try {
-      activeSpeechAudio.onplay = null;
+      activeSpeechAudio.onplaying = null;
       activeSpeechAudio.onended = null;
       activeSpeechAudio.onerror = null;
+      activeSpeechAudio.onstalled = null;
       activeSpeechAudio.pause();
       activeSpeechAudio.currentTime = 0;
     } catch (_) {}
     activeSpeechAudio = null;
   }
-  if ("speechSynthesis" in window) {
-    window.speechSynthesis.cancel();
+
+  activeSpeechUtterance = null;
+  if ("speechSynthesis" in window && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch (_) {}
   }
   BgmPlayer.releaseDuck();
 }
 
-function pickBestNativeUsVoice() {
+function pickBestNativeEnglishVoice() {
   if (!("speechSynthesis" in window)) return null;
-  const voices = window.speechSynthesis.getVoices() || [];
+  refreshCachedVoices();
+  const voices = cachedVoices.length > 0 ? cachedVoices : window.speechSynthesis.getVoices() || [];
+
   // Strictly block Chinese / Mandarin voices so English NEVER gets a Chinese accent
-  const nativeUs = voices.filter((v) => {
+  const englishVoices = voices.filter((v) => {
     const l = (v.lang || "").toLowerCase();
     const n = (v.name || "").toLowerCase();
     if (
@@ -1496,98 +1590,177 @@ function pickBestNativeUsVoice() {
     ) {
       return false;
     }
-    return l.startsWith("en-us");
+    return l.startsWith("en");
   });
 
-  const preferred = ["jenny", "aria", "guy", "google us", "samantha", "natural", "neural"];
+  const usVoices = englishVoices.filter((v) => (v.lang || "").toLowerCase().startsWith("en-us"));
+  const pool = usVoices.length > 0 ? usVoices : englishVoices;
+  if (pool.length === 0) return null;
+
+  const preferred = ["jenny", "aria", "guy", "google us", "samantha", "natural", "neural", "zira", "david"];
   for (const kw of preferred) {
-    const found = nativeUs.find((v) => v.name.toLowerCase().includes(kw));
+    const found = pool.find((v) => v.name.toLowerCase().includes(kw));
     if (found) return found;
   }
-  return nativeUs[0] || null;
+  return pool[0] || null;
 }
 
-function speakWithBrowserTts(text, lang = "en-US") {
-  if (!("speechSynthesis" in window) || state.volume <= 0) return;
-  window.speechSynthesis.cancel();
+function speakWithBrowserTts(text, lang = "en-US", expectedSeq = speechSeqId, forceDefer = false) {
+  if (!("speechSynthesis" in window) || state.volume <= 0 || !text) return;
 
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = lang;
-  utterance.volume = state.volume;
-  utterance.rate = lang.startsWith("en") ? 0.92 : 0.98;
-  if (lang.startsWith("en")) {
-    const usVoice = pickBestNativeUsVoice();
-    if (usVoice) utterance.voice = usVoice;
+  const needsCancel = window.speechSynthesis.speaking || window.speechSynthesis.pending;
+  if (needsCancel) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch (_) {}
   }
 
-  BgmPlayer.duckForSpeech(2000);
-  utterance.onend = () => BgmPlayer.releaseDuck();
-  utterance.onerror = () => BgmPlayer.releaseDuck();
+  const runSpeak = () => {
+    if (expectedSeq !== speechSeqId || state.volume <= 0) return;
 
-  window.speechSynthesis.speak(utterance);
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = lang;
+    utterance.volume = state.volume;
+    utterance.rate = lang.toLowerCase().startsWith("en") ? 0.92 : 0.98;
+    if (lang.toLowerCase().startsWith("en")) {
+      const enVoice = pickBestNativeEnglishVoice();
+      if (enVoice) utterance.voice = enVoice;
+    }
+
+    activeSpeechUtterance = utterance;
+    BgmPlayer.duckForSpeech(2200);
+
+    const cleanup = () => {
+      if (activeSpeechUtterance === utterance) {
+        activeSpeechUtterance = null;
+      }
+      BgmPlayer.releaseDuck();
+    };
+    utterance.onend = cleanup;
+    utterance.onerror = cleanup;
+
+    try {
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
+      window.speechSynthesis.speak(utterance);
+      // Guard against Chromium Windows stuck-paused synthesis queue
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
+    } catch (_) {
+      cleanup();
+    }
+  };
+
+  // Chromium silently drops utterances queued in the exact same tick as cancel(); wait 35ms if cancelled
+  if (needsCancel || forceDefer) {
+    clearTimeout(speechDeferTimer);
+    speechDeferTimer = setTimeout(runSpeak, 35);
+  } else {
+    runSpeak();
+  }
 }
 
-// Primary pronunciation: Studio American English (type=2) with automatic offline fallback
+// Primary pronunciation: Cached Studio US English with fast 750ms fallback & adaptive local TTS
 function speakText(text, lang = "en-US") {
   if (!text || state.volume <= 0) return;
+  const trimmed = text.trim();
+  if (!trimmed) return;
+
+  const wasTtsBusy =
+    "speechSynthesis" in window && (window.speechSynthesis.speaking || window.speechSynthesis.pending);
   stopSpeech();
+  const seq = speechSeqId;
 
   if (!lang.toLowerCase().startsWith("en")) {
-    speakWithBrowserTts(text, lang);
+    speakWithBrowserTts(trimmed, lang, seq, wasTtsBusy);
     return;
   }
 
-  const seq = speechSeqId;
-  const url = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(text.trim())}&type=2`;
-  const audio = new Audio(url);
+  // If remote dictionary voice repeatedly failed/stalled recently, use instant local TTS right away
+  if (Date.now() < youdaoCooldownUntil) {
+    speakWithBrowserTts(trimmed, "en-US", seq, wasTtsBusy);
+    return;
+  }
+
+  const cached = preloadEnglishWordAudio(trimmed);
+  const audio = cached && cached.status !== "error" ? cached.audio : new Audio(buildYoudaoVoiceUrl(trimmed));
+
+  try {
+    audio.pause();
+    audio.currentTime = 0;
+  } catch (_) {}
   audio.volume = state.volume;
   activeSpeechAudio = audio;
 
   let settled = false;
-  const triggerFallback = () => {
+  const triggerFallback = (countFailure = true) => {
     if (settled || seq !== speechSeqId) return;
     settled = true;
     clearTimeout(speechFallbackTimer);
+    speechFallbackTimer = null;
+    if (countFailure) {
+      youdaoFailStreak++;
+      if (youdaoFailStreak >= 3) {
+        youdaoCooldownUntil = Date.now() + YOUDAO_COOLDOWN_MS;
+      }
+      if (cached) cached.status = "error";
+    }
+    try {
+      audio.onplaying = null;
+      audio.onended = null;
+      audio.onerror = null;
+      audio.onstalled = null;
+      audio.pause();
+      audio.currentTime = 0;
+    } catch (_) {}
     if (activeSpeechAudio === audio) {
       activeSpeechAudio = null;
     }
-    speakWithBrowserTts(text, "en-US");
+    speakWithBrowserTts(trimmed, "en-US", seq);
   };
 
-  audio.onplay = () => {
+  // Use onplaying (actual audio output started), NOT onplay (which fires before buffering!)
+  audio.onplaying = () => {
     if (seq !== speechSeqId) {
       try { audio.pause(); } catch (_) {}
       return;
     }
+    // Reject empty/0-second clips returned for missing words -> immediate TTS fallback!
+    if (isFinite(audio.duration) && audio.duration <= 0.05) {
+      triggerFallback(false);
+      return;
+    }
     settled = true;
+    youdaoFailStreak = 0;
+    if (cached) cached.status = "ready";
     clearTimeout(speechFallbackTimer);
+    speechFallbackTimer = null;
     BgmPlayer.duckForSpeech(3000);
   };
 
   audio.onended = () => {
     if (seq !== speechSeqId) return;
+    if (!settled) {
+      // Ended without ever really playing audio -> fall back to TTS
+      triggerFallback(false);
+      return;
+    }
     if (activeSpeechAudio === audio) activeSpeechAudio = null;
     BgmPlayer.releaseDuck();
   };
 
-  audio.onerror = triggerFallback;
+  audio.onerror = () => triggerFallback(true);
 
-  // If network stalls beyond 2.4s without playing, seamlessly fall back to native US voice
-  speechFallbackTimer = setTimeout(triggerFallback, 2400);
+  // Fast fallback timeout: 750ms if uncached (instead of 2400ms), 450ms if already ready
+  const timeoutMs = cached && cached.status === "ready" ? 450 : YOUDAO_TIMEOUT_MS;
+  speechFallbackTimer = setTimeout(() => triggerFallback(true), timeoutMs);
 
   const playPromise = audio.play();
   if (playPromise && typeof playPromise.catch === "function") {
-    playPromise.catch(triggerFallback);
+    playPromise.catch(() => triggerFallback(true));
   }
-}
-
-// Warm-preload studio US audio URLs (used for Mode 4's 4 cards so clicking plays immediately)
-function preloadEnglishWordAudio(word) {
-  if (!word) return;
-  try {
-    const a = new Audio(`https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(word.trim())}&type=2`);
-    a.preload = "auto";
-  } catch (_) {}
 }
 
 // =========================================================================
@@ -2855,6 +3028,7 @@ function startGameMode(mode, options = {}) {
   state.totalAnsweredInRun = 0;
   state.questionsAnsweredInChunk = 0;
   state.usedWordsInRun = new Set();
+  state.queuedNextQuestion = null;
   state.missedWords = [];
   state.skipsUsed = 0;
   state.isPaused = false;
@@ -3174,11 +3348,44 @@ function replayCurrentQuestionAudio() {
   }
 }
 
+function prefetchNextQuestionAudio() {
+  if (state.tutorialActive || state.isGameOver) return;
+  if (state.currentMode !== 1 && state.currentMode !== 3) return;
+  if (state.practiceTarget === "rewrite") {
+    const nextRewrite = state.rewriteSessionWords[state.rewriteSessionIndex + 1];
+    if (nextRewrite && nextRewrite.en) {
+      preloadEnglishWordAudio(nextRewrite.en);
+    }
+    return;
+  }
+  if (state.queuedNextQuestion && state.queuedNextQuestion.stage === state.currentStage) {
+    return;
+  }
+  const upcoming = pickProgressiveQuestion();
+  if (upcoming && upcoming.en) {
+    state.queuedNextQuestion = { question: upcoming, stage: state.currentStage };
+    preloadEnglishWordAudio(upcoming.en);
+  }
+}
+
 function loadQuestion(overrideQuestion = null, options = {}) {
   state.isTransitioning = false;
   state.hadMistakeOnCurrent = false;
 
-  const q = overrideQuestion || pickProgressiveQuestion();
+  let q = overrideQuestion;
+  if (!q) {
+    if (
+      state.practiceTarget !== "rewrite" &&
+      state.queuedNextQuestion &&
+      state.queuedNextQuestion.stage === state.currentStage
+    ) {
+      q = state.queuedNextQuestion.question;
+      state.queuedNextQuestion = null;
+    } else {
+      state.queuedNextQuestion = null;
+      q = pickProgressiveQuestion();
+    }
+  }
   state.currentQuestion = q;
   state.targetText = q.en.toLowerCase();
   state.typedChars = [];
@@ -3207,7 +3414,12 @@ function loadQuestion(overrideQuestion = null, options = {}) {
 
     typingArea.classList.remove("hidden");
     renderLetterSlots(state.targetText);
-    if (shouldSpeakNow) speakText(q.en, "en-US");
+    if (shouldSpeakNow) {
+      speakText(q.en, "en-US");
+    } else {
+      preloadEnglishWordAudio(q.en);
+    }
+    prefetchNextQuestionAudio();
   } else if (state.currentMode === 2) {
     questionTextEl.textContent = q.zh;
     questionTextEl.classList.remove("hidden");
@@ -3220,7 +3432,12 @@ function loadQuestion(overrideQuestion = null, options = {}) {
 
     typingArea.classList.remove("hidden");
     renderLetterSlots(state.targetText);
-    if (shouldSpeakNow) speakText(q.en, "en-US");
+    if (shouldSpeakNow) {
+      speakText(q.en, "en-US");
+    } else {
+      preloadEnglishWordAudio(q.en);
+    }
+    prefetchNextQuestionAudio();
   } else if (state.currentMode === 4) {
     questionTextEl.textContent = q.zh;
     questionTextEl.classList.remove("hidden");
