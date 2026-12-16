@@ -2710,14 +2710,14 @@ const choicesArea = document.getElementById("choices-area");
 const choiceCards = document.querySelectorAll(".choice-card");
 
 // =========================================================================
-// Shared 3-Second Rotating Pre-Game Background Slideshow
+// Shared 3-Second Rotating Pre-Game Background Slideshow (Optimized JPGs)
 // =========================================================================
 const PREGAME_BACKGROUNDS = [
-  "background/Playful toy-town street background.png",
-  "background/Bright toy-game highway landscape.png",
-  "background/Playful snowy cedar road.png",
-  "background/Sunny ocean bridge over turquoise waters.png",
-  "background/Toy-style road through golden dunes.png"
+  "background/toytown.jpg",
+  "background/highway.jpg",
+  "background/snowy.jpg",
+  "background/ocean_bridge.jpg",
+  "background/dunes.jpg"
 ];
 
 const PregameBgSlideshow = {
@@ -2726,15 +2726,22 @@ const PregameBgSlideshow = {
   activeSlot: "a",
   timerId: null,
   initialized: false,
+  preloadedIndices: new Set(),
+
+  preloadIndex(idx) {
+    const safeIdx = ((idx % PREGAME_BACKGROUNDS.length) + PREGAME_BACKGROUNDS.length) % PREGAME_BACKGROUNDS.length;
+    if (this.preloadedIndices.has(safeIdx)) return;
+    this.preloadedIndices.add(safeIdx);
+    const img = new Image();
+    img.src = encodeURI(PREGAME_BACKGROUNDS[safeIdx]);
+  },
 
   init() {
     if (this.initialized || !pregameBgA || !pregameBgB) return;
     this.initialized = true;
-    // Warm-preload all 5 background images so every 3-second crossfade is instant
-    PREGAME_BACKGROUNDS.forEach((src) => {
-      const img = new Image();
-      img.src = encodeURI(src);
-    });
+    // Load first slide immediately and warm only the next slide to keep 500-user bandwidth low
+    this.preloadIndex(0);
+    this.preloadIndex(1);
     pregameBgA.style.backgroundImage = `url("${encodeURI(PREGAME_BACKGROUNDS[0])}")`;
     pregameBgA.classList.add("is-visible");
     pregameBgB.classList.remove("is-visible");
@@ -2753,6 +2760,8 @@ const PregameBgSlideshow = {
     incoming.classList.add("is-visible");
     outgoing.classList.remove("is-visible");
     this.activeSlot = this.activeSlot === "a" ? "b" : "a";
+    // Preload one slide ahead for smooth crossfade
+    this.preloadIndex(this.currentIndex + 1);
   },
 
   syncVisibility(currentPage) {
