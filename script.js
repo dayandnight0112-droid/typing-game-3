@@ -33,10 +33,13 @@ const STARTER_SHORT_WORDS = [
 ];
 
 const TUTORIAL_WORD = { zh: "猫", en: "cat" };
-const TUTORIAL_STORAGE_KEY = "word_survivor_tutorial_v2_done";
-const TUTORIAL_TOTAL_STEPS = 5;
-const TUTORIAL_RUSH_STEP = 2;
-const TUTORIAL_PRACTICE_STEP = 4;
+const TUTORIAL_STORAGE_KEY = "word_survivor_tutorial_v3_modes";
+const TUTORIAL_STEP_FLOW = {
+  1: ["hp", "zombie", "audio", "rush", "skip", "practice"],
+  2: ["hp", "zombie", "mode2_intro", "rush", "skip", "practice"],
+  3: ["hp", "zombie", "audio", "rush", "skip", "practice"],
+  4: ["hp", "zombie", "audio", "rush", "skip", "practice"]
+};
 const ORIGINAL_COUNTDOWN_MS = 5 * 60 * 1000; // 5-minute countdown for Original Mode
 const CHARACTER_STORAGE_KEY = "word_survivor_character_v1";
 const DIFFICULTY_STORAGE_KEY = "word_survivor_difficulty_v1";
@@ -236,13 +239,14 @@ const state = {
   loadingChunks: {}, // chunkId -> Promise
   activePool: [...STARTER_SHORT_WORDS],
   currentQuestion: null,
-  queuedNextQuestion: null, // { question, stage } lookahead buffer for zero-latency audio preloading
+  queuedNextQuestions: [], // 3-word lookahead buffer [{ question, stage }] for 0ms fast-typist audio
   targetText: "",
   typedChars: [],
   slotElements: [],
   isTransitioning: false,
   pendingNextQuestionAfterStageIntro: false,
   mode4Options: [],
+  mode4SelectedIndex: -1,
   // History & Rewrite Practice State
   historyTab: "rewrite", // "rewrite" | "records"
   historyRecords: [],
@@ -274,6 +278,7 @@ const state = {
   // Tutorial State
   tutorialActive: false,
   tutorialStep: 0,
+  tutorialAudioTested: false,
   tutorialRushTriggered: false
 };
 
@@ -662,17 +667,33 @@ function emitSessionComplete(summary) {
   }
 }
 
-function hasCompletedTutorial() {
+function getCompletedTutorialMap() {
   try {
-    return localStorage.getItem(TUTORIAL_STORAGE_KEY) === "1";
+    const raw = localStorage.getItem(TUTORIAL_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
   } catch (_) {
-    return false;
+    return {};
   }
 }
 
-function markTutorialCompleted() {
+function hasCompletedTutorial(mode = state.currentMode) {
+  const key = String(mode || 1);
+  return Boolean(getCompletedTutorialMap()[key]);
+}
+
+function markTutorialCompleted(mode = state.currentMode) {
   try {
-    localStorage.setItem(TUTORIAL_STORAGE_KEY, "1");
+    const map = getCompletedTutorialMap();
+    map[String(mode || 1)] = true;
+    localStorage.setItem(TUTORIAL_STORAGE_KEY, JSON.stringify(map));
+  } catch (_) {}
+}
+
+function resetAllTutorials() {
+  try {
+    localStorage.removeItem(TUTORIAL_STORAGE_KEY);
   } catch (_) {}
 }
 
@@ -1440,133 +1461,216 @@ function playBossDefeatSound() {
   });
 }
 
-// Supply Pickup SFX: Heart Heal / Shotgun Equip / Freeze Bomb / Bomber Call
+// Supply Reveal SFX: bright, sparkling arcade "Got Item!" fanfare when the sunburst showcase pops up
+function playSupplyRevealSound(kind) {
+  if (state.volume <= 0) return;
+  ensureAudioContext();
+
+  const now = audioCtx.currentTime;
+  const vol = state.volume;
+
+  // Cheerful ascending bell-arpeggio (major triad + octave sparkle)
+  const notes = [523.25, 659.25, 783.99, 1046.5];
+  notes.forEach((freq, i) => {
+    const start = now + i * 0.055;
+    const isLast = i === notes.length - 1;
+    const dur = isLast ? 0.34 : 0.16;
+
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(freq, start);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(vol * (isLast ? 0.28 : 0.2), start + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0008, start + dur);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(start);
+    osc.stop(start + dur + 0.02);
+
+    // Delicate crystalline high overtone for classic "treasure / game item" gleam
+    const shimmer = audioCtx.createOscillator();
+    const sGain = audioCtx.createGain();
+    shimmer.type = "sine";
+    shimmer.frequency.setValueAtTime(freq * 2, start);
+    sGain.gain.setValueAtTime(0.0001, start);
+    sGain.gain.linearRampToValueAtTime(vol * (isLast ? 0.12 : 0.07), start + 0.008);
+    sGain.gain.exponentialRampToValueAtTime(0.0008, start + dur * 0.85);
+    shimmer.connect(sGain);
+    sGain.connect(audioCtx.destination);
+    shimmer.start(start);
+    shimmer.stop(start + dur + 0.02);
+  });
+}
+
+// Supply Pickup SFX: joyful, crisp "Power-Up Collect!" chime when the item reaches the hero
 function playSupplyPickupSound(kind) {
   if (state.volume <= 0) return;
   ensureAudioContext();
 
   const now = audioCtx.currentTime;
+  const vol = state.volume;
 
-  if (kind === "heal") {
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach((freq, i) => {
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, now + i * 0.06);
-      gain.gain.setValueAtTime(state.volume * 0.24, now + i * 0.06);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.2);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now + i * 0.06);
-      osc.stop(now + i * 0.06 + 0.22);
-    });
-  } else if (kind === "shotgun") {
-    // Crisp metallic cocking click-clack
-    [0, 0.085].forEach((offset, i) => {
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = "square";
-      osc.frequency.setValueAtTime(i === 0 ? 420 : 620, now + offset);
-      osc.frequency.exponentialRampToValueAtTime(160, now + offset + 0.055);
-      gain.gain.setValueAtTime(state.volume * 0.28, now + offset);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.065);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now + offset);
-      osc.stop(now + offset + 0.07);
-    });
-  } else if (kind === "freeze") {
-    // Icy swoosh + crystalline shimmer chimes
-    const dur = 0.26;
-    const buf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * dur), audioCtx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) {
-      d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.08));
-    }
-    const src = audioCtx.createBufferSource();
-    src.buffer = buf;
-    const filter = audioCtx.createBiquadFilter();
-    filter.type = "highpass";
-    filter.frequency.setValueAtTime(3000, now);
+  // Positive ascending game-item power-up motifs (zero harsh downward buzz or hit sounds)
+  const motifMap = {
+    heal: [587.33, 739.99, 880.0, 1174.66], // D major warm heal chime
+    shotgun: [659.25, 830.61, 987.77, 1318.51], // E major energetic power-up fanfare
+    freeze: [783.99, 987.77, 1174.66, 1567.98], // G major crystalline bell chime
+    missile: [698.46, 880.0, 1046.5, 1396.91] // F major heroic super-item chime
+  };
+  const notes = motifMap[kind] || motifMap.shotgun;
+
+  notes.forEach((freq, i) => {
+    const start = now + i * 0.048;
+    const isLast = i === notes.length - 1;
+    const dur = isLast ? 0.32 : 0.14;
+
+    // Warm crisp triangle lead (classic arcade item-get timbre)
+    const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
-    gain.gain.setValueAtTime(state.volume * 0.42, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(audioCtx.destination);
-    src.start(now);
-
-    [1318.5, 1760, 2093].forEach((freq, i) => {
-      const osc = audioCtx.createOscillator();
-      const g = audioCtx.createGain();
-      osc.type = "triangle";
-      osc.frequency.setValueAtTime(freq, now + i * 0.045);
-      g.gain.setValueAtTime(state.volume * 0.22, now + i * 0.045);
-      g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.28);
-      osc.connect(g);
-      g.connect(audioCtx.destination);
-      osc.start(now + i * 0.045);
-      osc.stop(now + i * 0.045 + 0.3);
-    });
-  } else if (kind === "missile") {
-    // Overhead jet pass-by whoosh + bomb drop whistle
-    const dur = 0.55;
-    const buf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * dur), audioCtx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) {
-      const env = Math.sin((i / d.length) * Math.PI);
-      d[i] = (Math.random() * 2 - 1) * env;
+    osc.type = kind === "freeze" ? "sine" : "triangle";
+    osc.frequency.setValueAtTime(freq, start);
+    if (isLast) {
+      // Gentle bright pitch sparkle on the final note
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.015, start + 0.06);
+      osc.frequency.exponentialRampToValueAtTime(freq, start + 0.14);
     }
-    const src = audioCtx.createBufferSource();
-    src.buffer = buf;
-    const filter = audioCtx.createBiquadFilter();
-    filter.type = "bandpass";
-    filter.frequency.setValueAtTime(340, now);
-    filter.frequency.exponentialRampToValueAtTime(110, now + dur);
-    filter.Q.setValueAtTime(1.4, now);
-    const gain = audioCtx.createGain();
-    gain.gain.setValueAtTime(state.volume * 0.42, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    src.connect(filter);
-    filter.connect(gain);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(vol * (isLast ? 0.3 : 0.22), start + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0008, start + dur);
+    osc.connect(gain);
     gain.connect(audioCtx.destination);
-    src.start(now);
+    osc.start(start);
+    osc.stop(start + dur + 0.02);
 
-    const whistle = audioCtx.createOscillator();
-    const wGain = audioCtx.createGain();
-    whistle.type = "sine";
-    whistle.frequency.setValueAtTime(1100, now + 0.12);
-    whistle.frequency.exponentialRampToValueAtTime(360, now + 0.52);
-    wGain.gain.setValueAtTime(state.volume * 0.16, now + 0.12);
-    wGain.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
-    whistle.connect(wGain);
-    wGain.connect(audioCtx.destination);
-    whistle.start(now + 0.12);
-    whistle.stop(now + 0.55);
-  }
+    // Bright octave bell harmonic for coin/item sparkle
+    const bell = audioCtx.createOscillator();
+    const bGain = audioCtx.createGain();
+    bell.type = "sine";
+    bell.frequency.setValueAtTime(freq * 2, start);
+    bGain.gain.setValueAtTime(0.0001, start);
+    bGain.gain.linearRampToValueAtTime(vol * (isLast ? 0.14 : 0.08), start + 0.006);
+    bGain.gain.exponentialRampToValueAtTime(0.0008, start + dur * 0.9);
+    bell.connect(bGain);
+    bGain.connect(audioCtx.destination);
+    bell.start(start);
+    bell.stop(start + dur + 0.02);
+  });
 }
 
-// Heavy Airstrike Bomb Detonation SFX
+// Overhead Airplane Flyby SFX (pure airy sky jet-whoosh, zero car-engine oscillators)
+function playBomberFlybySound() {
+  if (state.volume <= 0) return;
+  ensureAudioContext();
+
+  const now = audioCtx.currentTime;
+  const vol = state.volume;
+  const dur = 1.25;
+  const sr = audioCtx.sampleRate;
+  const len = Math.floor(sr * dur);
+
+  // Build smooth pink-tinted airflow buffer (sounds like real sky/jet air rush, never harsh static)
+  const buf = audioCtx.createBuffer(1, len, sr);
+  const data = buf.getChannelData(0);
+  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+  for (let i = 0; i < len; i++) {
+    const white = Math.random() * 2 - 1;
+    b0 = 0.99886 * b0 + white * 0.0555179;
+    b1 = 0.99332 * b1 + white * 0.0750759;
+    b2 = 0.96900 * b2 + white * 0.1538520;
+    b3 = 0.86650 * b3 + white * 0.3104856;
+    b4 = 0.55000 * b4 + white * 0.5329522;
+    b5 = -0.7616 * b5 - white * 0.0168980;
+    const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.12;
+    b6 = white * 0.115926;
+    const t = i / len;
+    const env = Math.sin(Math.pow(t, 0.85) * Math.PI);
+    data[i] = pink * env;
+  }
+
+  // Layer 1: Wide airy overhead jet-wash roar (approaches -> peaks overhead -> drifts away)
+  const mainSrc = audioCtx.createBufferSource();
+  mainSrc.buffer = buf;
+
+  const mainLp = audioCtx.createBiquadFilter();
+  mainLp.type = "lowpass";
+  mainLp.Q.setValueAtTime(0.65, now);
+  mainLp.frequency.setValueAtTime(420, now);
+  mainLp.frequency.exponentialRampToValueAtTime(1450, now + 0.46);
+  mainLp.frequency.exponentialRampToValueAtTime(280, now + dur);
+
+  const mainHp = audioCtx.createBiquadFilter();
+  mainHp.type = "highpass";
+  mainHp.frequency.setValueAtTime(95, now);
+
+  const mainGain = audioCtx.createGain();
+  mainGain.gain.setValueAtTime(0.0001, now);
+  mainGain.gain.linearRampToValueAtTime(vol * 0.95, now + 0.45);
+  mainGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+  mainSrc.connect(mainHp);
+  mainHp.connect(mainLp);
+  mainLp.connect(mainGain);
+  mainGain.connect(audioCtx.destination);
+  mainSrc.start(now);
+
+  // Layer 2: Soft high-altitude airy jet shimmer ("shhhhh-hoooosh" tail)
+  const airSrc = audioCtx.createBufferSource();
+  airSrc.buffer = buf;
+
+  const airBp = audioCtx.createBiquadFilter();
+  airBp.type = "bandpass";
+  airBp.Q.setValueAtTime(0.9, now);
+  airBp.frequency.setValueAtTime(1600, now);
+  airBp.frequency.exponentialRampToValueAtTime(2300, now + 0.42);
+  airBp.frequency.exponentialRampToValueAtTime(780, now + dur);
+
+  const airGain = audioCtx.createGain();
+  airGain.gain.setValueAtTime(0.0001, now);
+  airGain.gain.linearRampToValueAtTime(vol * 0.28, now + 0.42);
+  airGain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+
+  airSrc.connect(airBp);
+  airBp.connect(airGain);
+  airGain.connect(audioCtx.destination);
+  airSrc.start(now);
+
+  // Layer 3: Subtle brief bomb-drop whistle as payloads detach overhead
+  const whistle = audioCtx.createOscillator();
+  const wGain = audioCtx.createGain();
+  whistle.type = "sine";
+  whistle.frequency.setValueAtTime(840, now + 0.52);
+  whistle.frequency.exponentialRampToValueAtTime(360, now + 0.88);
+  wGain.gain.setValueAtTime(0.0001, now + 0.52);
+  wGain.gain.linearRampToValueAtTime(vol * 0.1, now + 0.58);
+  wGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.9);
+  whistle.connect(wGain);
+  wGain.connect(audioCtx.destination);
+  whistle.start(now + 0.52);
+  whistle.stop(now + 0.92);
+}
+
+// Heavy Airstrike Bomb Detonation SFX (big cinematic boom + fiery crackle)
 function playExplosionSound() {
   if (state.volume <= 0) return;
   ensureAudioContext();
 
   const now = audioCtx.currentTime;
-  const dur = 0.28;
+  const vol = state.volume;
+  const dur = 0.46;
   const buf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * dur), audioCtx.sampleRate);
   const d = buf.getChannelData(0);
   for (let i = 0; i < d.length; i++) {
-    d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.08));
+    d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.13));
   }
   const src = audioCtx.createBufferSource();
   src.buffer = buf;
   const filter = audioCtx.createBiquadFilter();
   filter.type = "lowpass";
-  filter.frequency.setValueAtTime(520, now);
-  filter.frequency.exponentialRampToValueAtTime(90, now + dur);
+  filter.frequency.setValueAtTime(760, now);
+  filter.frequency.exponentialRampToValueAtTime(85, now + dur);
   const gain = audioCtx.createGain();
-  gain.gain.setValueAtTime(state.volume * 0.75, now);
+  gain.gain.setValueAtTime(vol * 0.82, now);
   gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
   src.connect(filter);
   filter.connect(gain);
@@ -1576,14 +1680,14 @@ function playExplosionSound() {
   const sub = audioCtx.createOscillator();
   const sGain = audioCtx.createGain();
   sub.type = "sine";
-  sub.frequency.setValueAtTime(96, now);
-  sub.frequency.exponentialRampToValueAtTime(28, now + 0.25);
-  sGain.gain.setValueAtTime(state.volume * 0.65, now);
-  sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+  sub.frequency.setValueAtTime(112, now);
+  sub.frequency.exponentialRampToValueAtTime(24, now + 0.38);
+  sGain.gain.setValueAtTime(vol * 0.72, now);
+  sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
   sub.connect(sGain);
   sGain.connect(audioCtx.destination);
   sub.start(now);
-  sub.stop(now + 0.28);
+  sub.stop(now + 0.44);
 }
 
 // =========================================================================
@@ -2245,12 +2349,28 @@ function playCountdownBeep(isGo = false) {
 // =========================================================================
 // Studio American English Pronunciation Engine + In-Memory Cache & Reliable TTS Fallback
 // =========================================================================
-const ENGLISH_AUDIO_CACHE_LIMIT = 45;
-const YOUDAO_TIMEOUT_MS = 700;
-const YOUDAO_COOLDOWN_MS = 120000; // 2-min cooldown if shared-IP school network gets rate-limited
+// Studio American English Pronunciation Engine:
+// Priority 1: Bundled Local/CDN Static MP3s (897 core words) via Web Audio API (<1ms, 500+ same-IP safe, iOS Safari safe)
+// Priority 2: Cached Remote Studio Voice (extended 100k words) + 320ms Fast Native TTS Fallback
+// =========================================================================
+const LOCAL_AUDIO_WORDS =
+  window.LOCAL_ENGLISH_AUDIO_WORDS instanceof Set ? window.LOCAL_ENGLISH_AUDIO_WORDS : new Set();
+const CAN_FETCH_LOCAL_AUDIO =
+  typeof window !== "undefined" &&
+  window.location &&
+  (window.location.protocol === "http:" || window.location.protocol === "https:");
 
-const englishAudioCache = new Map(); // normalizedWord -> { audio, status: "loading"|"ready"|"error", url }
+const ENGLISH_AUDIO_CACHE_LIMIT = 60;
+const AUDIO_PREFETCH_LOOKAHEAD = 3; // Pre-buffer 3 upcoming words so fast typists hear 0ms instant audio
+const YOUDAO_TIMEOUT_MS = 320;      // Fast-typist cap: never leave >320ms silence waiting on network
+const YOUDAO_READY_TIMEOUT_MS = 220;
+const YOUDAO_COOLDOWN_MS = 120000;  // 2-min cooldown if shared-IP school network gets rate-limited
+const NEXT_QUESTION_DELAY_MS = 120; // Snappy 120ms beat (down from 420ms) so fast typists stay in flow
+
+const englishAudioCache = new Map();  // normalizedWord -> { audio, status: "loading"|"ready"|"error", url, isLocal }
+const decodedSpeechCache = new Map(); // normalizedWord -> { buffer, promise, status: "loading"|"ready"|"error" }
 let activeSpeechAudio = null;
+let activeSpeechSourceNode = null;
 let activeSpeechUtterance = null; // Global ref prevents Chromium mid-speech garbage collection
 let speechSeqId = 0;
 let speechFallbackTimer = null;
@@ -2258,6 +2378,62 @@ let speechDeferTimer = null;
 let cachedVoices = [];
 let youdaoFailStreak = 0;
 let youdaoCooldownUntil = 0;
+let mobileAudioUnlocked = false;
+
+// Tiny 44-byte silent WAV data URI for one-time iOS Safari / Mobile HTML5 Audio unlock
+const SILENT_WAV_DATA_URI =
+  "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+
+// Unlock Web Audio, HTML5 Audio, and SpeechSynthesis inside first user gesture (fixes iPad/iPhone Safari mute after countdown)
+function unlockMobileAudio() {
+  if (mobileAudioUnlocked) {
+    ensureAudioContext();
+    return;
+  }
+  mobileAudioUnlocked = true;
+
+  // 1. Unlock Web Audio API (plays 1-sample silent buffer)
+  try {
+    ensureAudioContext();
+    if (audioCtx) {
+      const silentBuf = audioCtx.createBuffer(1, 1, audioCtx.sampleRate);
+      const src = audioCtx.createBufferSource();
+      src.buffer = silentBuf;
+      src.connect(audioCtx.destination);
+      src.start(0);
+    }
+  } catch (_) {}
+
+  // 2. Unlock HTML5 Audio pipeline
+  try {
+    const a = new Audio(SILENT_WAV_DATA_URI);
+    a.volume = 0;
+    const p = a.play();
+    if (p && typeof p.catch === "function") p.catch(() => {});
+  } catch (_) {}
+
+  // 3. Prime iOS Safari SpeechSynthesis inside user gesture
+  try {
+    if ("speechSynthesis" in window && !window.speechSynthesis.speaking) {
+      const u = new SpeechSynthesisUtterance("");
+      u.volume = 0;
+      window.speechSynthesis.speak(u);
+    }
+  } catch (_) {}
+}
+
+["pointerdown", "touchstart", "keydown"].forEach((evt) => {
+  window.addEventListener(evt, unlockMobileAudio, { once: true, passive: true });
+});
+
+function hasLocalEnglishAudio(word) {
+  if (!word || typeof word !== "string") return false;
+  return LOCAL_AUDIO_WORDS.has(word.trim().toLowerCase());
+}
+
+function buildLocalEnglishAudioUrl(word) {
+  return `audio/en/${encodeURIComponent(word.trim().toLowerCase())}.mp3`;
+}
 
 function refreshCachedVoices() {
   if (!("speechSynthesis" in window)) return;
@@ -2276,28 +2452,74 @@ function buildYoudaoVoiceUrl(word) {
   return `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(word.trim())}&type=2`;
 }
 
+// Fetch & decode bundled local/CDN MP3 into Web Audio AudioBuffer (<1ms playback, immune to Safari autoplay blocks)
+function preloadDecodedLocalAudio(word) {
+  if (!CAN_FETCH_LOCAL_AUDIO || !hasLocalEnglishAudio(word)) return null;
+  const key = word.trim().toLowerCase();
+  const existing = decodedSpeechCache.get(key);
+  if (existing && existing.status !== "error") {
+    return existing;
+  }
+
+  const entry = { buffer: null, status: "loading", promise: null };
+  const url = buildLocalEnglishAudioUrl(key);
+
+  entry.promise = fetch(url)
+    .then((resp) => {
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      return resp.arrayBuffer();
+    })
+    .then((arrBuf) => {
+      ensureAudioContext();
+      return audioCtx.decodeAudioData(arrBuf);
+    })
+    .then((audioBuffer) => {
+      entry.buffer = audioBuffer;
+      entry.status = "ready";
+      return audioBuffer;
+    })
+    .catch(() => {
+      entry.status = "error";
+      return null;
+    });
+
+  if (decodedSpeechCache.size >= ENGLISH_AUDIO_CACHE_LIMIT) {
+    const oldestKey = decodedSpeechCache.keys().next().value;
+    if (oldestKey) decodedSpeechCache.delete(oldestKey);
+  }
+  decodedSpeechCache.set(key, entry);
+  return entry;
+}
+
 // Persistent warm-preload cache so Mode 1, 3, and 4 play buffered words with ~0ms latency
 function preloadEnglishWordAudio(word) {
   if (!word || typeof word !== "string") return null;
   const trimmed = word.trim();
   if (!trimmed) return null;
   const key = trimmed.toLowerCase();
+  const isLocal = hasLocalEnglishAudio(key);
+
+  // On HTTP/HTTPS (GitHub Pages / Educineva CDN), pre-decode bundled MP3 into Web Audio RAM
+  if (isLocal && CAN_FETCH_LOCAL_AUDIO) {
+    preloadDecodedLocalAudio(key);
+    return null;
+  }
 
   const existing = englishAudioCache.get(key);
   if (existing && existing.status !== "error") {
     return existing;
   }
 
-  // Respect cooldown when remote endpoint is unreachable/slow
-  if (Date.now() < youdaoCooldownUntil) {
+  // Respect cooldown only for remote third-party endpoint (never block local static MP3s!)
+  if (!isLocal && Date.now() < youdaoCooldownUntil) {
     return null;
   }
 
   try {
-    const url = buildYoudaoVoiceUrl(trimmed);
+    const url = isLocal ? buildLocalEnglishAudioUrl(key) : buildYoudaoVoiceUrl(trimmed);
     const audio = new Audio();
     audio.preload = "auto";
-    const entry = { audio, status: "loading", url };
+    const entry = { audio, status: "loading", url, isLocal };
 
     const markReady = () => {
       if (isFinite(audio.duration) && audio.duration > 0.05) {
@@ -2338,6 +2560,15 @@ function stopSpeech() {
   speechFallbackTimer = null;
   speechDeferTimer = null;
 
+  if (activeSpeechSourceNode) {
+    try {
+      activeSpeechSourceNode.onended = null;
+      activeSpeechSourceNode.stop();
+      activeSpeechSourceNode.disconnect();
+    } catch (_) {}
+    activeSpeechSourceNode = null;
+  }
+
   if (activeSpeechAudio) {
     try {
       activeSpeechAudio.onplaying = null;
@@ -2357,6 +2588,35 @@ function stopSpeech() {
     } catch (_) {}
   }
   BgmPlayer.releaseDuck();
+}
+
+function playDecodedSpeechBuffer(audioBuffer, seq) {
+  if (!audioBuffer || seq !== speechSeqId || state.volume <= 0) return false;
+  try {
+    ensureAudioContext();
+    if (!audioCtx) return false;
+    const src = audioCtx.createBufferSource();
+    const gain = audioCtx.createGain();
+    src.buffer = audioBuffer;
+    gain.gain.setValueAtTime(Math.min(1.2, state.volume * 1.05), audioCtx.currentTime);
+    src.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    activeSpeechSourceNode = src;
+    BgmPlayer.duckForSpeech(Math.max(1200, Math.ceil(audioBuffer.duration * 1000) + 250));
+    src.onended = () => {
+      if (activeSpeechSourceNode === src) {
+        activeSpeechSourceNode = null;
+      }
+      if (seq === speechSeqId) {
+        BgmPlayer.releaseDuck();
+      }
+    };
+    src.start(0);
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 
 function pickBestNativeEnglishVoice() {
@@ -2410,7 +2670,7 @@ function speakWithBrowserTts(text, lang = "en-US", expectedSeq = speechSeqId, fo
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = lang;
     utterance.volume = state.volume;
-    utterance.rate = lang.toLowerCase().startsWith("en") ? 0.92 : 0.98;
+    utterance.rate = lang.toLowerCase().startsWith("en") ? 0.98 : 1.02;
     if (lang.toLowerCase().startsWith("en")) {
       const enVoice = pickBestNativeEnglishVoice();
       if (enVoice) utterance.voice = enVoice;
@@ -2442,16 +2702,19 @@ function speakWithBrowserTts(text, lang = "en-US", expectedSeq = speechSeqId, fo
     }
   };
 
-  // Chromium silently drops utterances queued in the exact same tick as cancel(); wait 35ms if cancelled
+  // Chromium silently drops utterances queued in the exact same tick as cancel(); keep defer ultra-short (18ms)
   if (needsCancel || forceDefer) {
     clearTimeout(speechDeferTimer);
-    speechDeferTimer = setTimeout(runSpeak, 35);
+    speechDeferTimer = setTimeout(runSpeak, 18);
   } else {
     runSpeak();
   }
 }
 
-// Primary pronunciation: Cached Studio US English with fast 750ms fallback & adaptive local TTS
+// Primary pronunciation:
+// 1) Bundled Local/CDN MP3 via Web Audio API (<1ms, 500+ same-IP safe, iOS Safari safe)
+// 2) Local file:// MP3 fallback
+// 3) Cached Remote Studio Voice (extended 100k words) + 320ms Fast Native TTS Fallback
 function speakText(text, lang = "en-US") {
   if (!text || state.volume <= 0) return;
   const trimmed = text.trim();
@@ -2467,14 +2730,48 @@ function speakText(text, lang = "en-US") {
     return;
   }
 
-  // If remote dictionary voice repeatedly failed/stalled recently, use instant local TTS right away
-  if (Date.now() < youdaoCooldownUntil) {
+  const key = trimmed.toLowerCase();
+  const isLocal = hasLocalEnglishAudio(key);
+
+  // Priority 1A: Bundled Static MP3 via Web Audio API (GitHub Pages / Educineva CDN)
+  if (isLocal && CAN_FETCH_LOCAL_AUDIO) {
+    const decEntry = preloadDecodedLocalAudio(key);
+    if (decEntry && decEntry.status === "ready" && decEntry.buffer) {
+      if (playDecodedSpeechBuffer(decEntry.buffer, seq)) {
+        return;
+      }
+    } else if (decEntry && decEntry.promise) {
+      let localSettled = false;
+      speechFallbackTimer = setTimeout(() => {
+        if (localSettled || seq !== speechSeqId) return;
+        localSettled = true;
+        speakWithBrowserTts(trimmed, "en-US", seq, wasTtsBusy);
+      }, 420);
+
+      decEntry.promise.then((buf) => {
+        if (localSettled || seq !== speechSeqId) return;
+        localSettled = true;
+        clearTimeout(speechFallbackTimer);
+        speechFallbackTimer = null;
+        if (!buf || !playDecodedSpeechBuffer(buf, seq)) {
+          speakWithBrowserTts(trimmed, "en-US", seq);
+        }
+      });
+      return;
+    }
+  }
+
+  // Priority 2: Remote dictionary voice cooldown check (ONLY applies to non-local extended words)
+  if (!isLocal && Date.now() < youdaoCooldownUntil) {
     speakWithBrowserTts(trimmed, "en-US", seq, wasTtsBusy);
     return;
   }
 
   const cached = preloadEnglishWordAudio(trimmed);
-  const audio = cached && cached.status !== "error" ? cached.audio : new Audio(buildYoudaoVoiceUrl(trimmed));
+  const audio =
+    cached && cached.status !== "error"
+      ? cached.audio
+      : new Audio(isLocal ? buildLocalEnglishAudioUrl(key) : buildYoudaoVoiceUrl(trimmed));
 
   try {
     audio.pause();
@@ -2489,7 +2786,7 @@ function speakText(text, lang = "en-US") {
     settled = true;
     clearTimeout(speechFallbackTimer);
     speechFallbackTimer = null;
-    if (countFailure) {
+    if (countFailure && !isLocal) {
       youdaoFailStreak++;
       if (youdaoFailStreak >= 2) {
         youdaoCooldownUntil = Date.now() + YOUDAO_COOLDOWN_MS;
@@ -2522,7 +2819,7 @@ function speakText(text, lang = "en-US") {
       return;
     }
     settled = true;
-    youdaoFailStreak = 0;
+    if (!isLocal) youdaoFailStreak = 0;
     if (cached) cached.status = "ready";
     clearTimeout(speechFallbackTimer);
     speechFallbackTimer = null;
@@ -2542,8 +2839,9 @@ function speakText(text, lang = "en-US") {
 
   audio.onerror = () => triggerFallback(true);
 
-  // Fast fallback timeout: 750ms if uncached (instead of 2400ms), 450ms if already ready
-  const timeoutMs = cached && cached.status === "ready" ? 450 : YOUDAO_TIMEOUT_MS;
+  // Ultra-fast fallback timeout so fast typists never lose flow waiting on network buffering
+  const isBuffered = Boolean(cached && (cached.status === "ready" || cached.audio.readyState >= 2));
+  const timeoutMs = isBuffered ? YOUDAO_READY_TIMEOUT_MS : YOUDAO_TIMEOUT_MS;
   speechFallbackTimer = setTimeout(() => triggerFallback(true), timeoutMs);
 
   const playPromise = audio.play();
@@ -2624,6 +2922,8 @@ const hudWaveText = document.getElementById("hud-wave-text");
 const hudHp = document.getElementById("hud-hp");
 const hudShotgun = document.getElementById("hud-shotgun");
 const hudFreeze = document.getElementById("hud-freeze");
+const hudTimer = document.getElementById("hud-timer");
+const hudStreak = document.getElementById("hud-streak");
 const hudKills = document.getElementById("hud-kills");
 const dividerModeLabel = document.getElementById("divider-mode-label");
 const dividerLevelBadge = document.getElementById("divider-level-badge");
@@ -2708,6 +3008,7 @@ const typingShortcutHintEl = document.getElementById("typing-shortcut-hint");
 const mobileInput = document.getElementById("mobile-input");
 const choicesArea = document.getElementById("choices-area");
 const choiceCards = document.querySelectorAll(".choice-card");
+const mode4ShortcutHintEl = document.getElementById("mode4-shortcut-hint");
 
 // =========================================================================
 // Shared 3-Second Rotating Pre-Game Background Slideshow (Optimized JPGs)
@@ -2805,8 +3106,10 @@ function syncVisualModeUI() {
     (currentPage === "page-settings" &&
       state.history.some((p) => p === "page-modes" || p === "page-game"));
   const applyOriginalTheme = isOriginal && inOriginalFlow;
+  const applyFullscreenZombie = !isOriginal && currentPage === "page-game";
 
   document.body.classList.toggle("theme-original", applyOriginalTheme);
+  document.body.classList.toggle("fullscreen-zombie-game", applyFullscreenZombie);
   pageGameEl.classList.toggle("mode-original", isOriginal);
 
   if (selectedVisualModePill) {
@@ -3071,6 +3374,8 @@ window.SurvivorEngine.init(survivorCanvas, {
       state.pendingNextQuestionAfterStageIntro = true;
     }
     stopSpeech();
+    // Pre-warm the new stage's upcoming 3 words while the Stage Banner plays so first word has 0ms audio latency
+    prefetchNextQuestionAudio();
 
     showStageBanner(stage, {
       isBoss,
@@ -3117,14 +3422,26 @@ window.SurvivorEngine.init(survivorCanvas, {
     }
     updateBestKillsIfHigher(kills);
   },
+  onSupplyReveal(kind) {
+    playSupplyRevealSound(kind);
+  },
   onSupplyPickup(kind) {
     playSupplyPickupSound(kind);
+  },
+  onBomberFlyby() {
+    playBomberFlybySound();
   },
   onAirstrikeExplosion() {
     playExplosionSound();
   },
   onDamage() {
     playDamageSound();
+  },
+  onLayoutUpdate(metrics) {
+    if (pageGameEl && metrics && typeof metrics.safeTypingBottom === "number") {
+      pageGameEl.style.setProperty("--above-road-limit", `${metrics.safeTypingBottom}px`);
+      centerActiveSlot(true);
+    }
   },
   onGameOver({ kills, wave }) {
     handleGameOver(kills, wave);
@@ -3164,13 +3481,31 @@ window.SurvivorEngine.init(survivorCanvas, {
 })();
 
 // =========================================================================
-// Interactive Spotlight Onboarding Tutorial ("外暗内亮" + 手把手教)
+// Interactive Spotlight Onboarding Tutorial ("外暗内亮" + Per-Mode Guidance)
 // =========================================================================
+function getTutorialStepsForMode(mode = state.currentMode) {
+  return TUTORIAL_STEP_FLOW[mode] || TUTORIAL_STEP_FLOW[1];
+}
+
+function getCurrentTutorialStepId() {
+  if (!state.tutorialActive) return null;
+  const steps = getTutorialStepsForMode(state.currentMode);
+  return steps[state.tutorialStep] || null;
+}
+
 function isTutorialInteractiveStep() {
-  return (
-    state.tutorialActive &&
-    (state.tutorialStep === TUTORIAL_RUSH_STEP || state.tutorialStep === TUTORIAL_PRACTICE_STEP)
-  );
+  const stepId = getCurrentTutorialStepId();
+  return stepId === "audio" || stepId === "rush" || stepId === "practice";
+}
+
+function clearTutorialVisualHighlights() {
+  choiceCards.forEach((c) => {
+    c.classList.remove("tutorial-target", "tutorial-wrong-target");
+    const playBtn = c.querySelector(".play-choice-btn");
+    if (playBtn) playBtn.classList.remove("tutorial-audio-pulse");
+  });
+  if (btnInlineReplay) btnInlineReplay.classList.remove("tutorial-audio-pulse");
+  if (btnReplayAudio) btnReplayAudio.classList.remove("tutorial-audio-pulse");
 }
 
 function positionSpotlightBox(rect, borderRadius = 16, cardPlacement = "below") {
@@ -3260,6 +3595,7 @@ function getCanvasRegionRectInGamePage(kind, extraPad = 0) {
 function startTutorial() {
   state.tutorialActive = true;
   state.tutorialStep = 0;
+  state.tutorialAudioTested = false;
   state.tutorialRushTriggered = false;
   tutorialOverlay.classList.remove("hidden");
   btnPause.classList.add("hidden");
@@ -3274,11 +3610,15 @@ function updateTimerDisplay() {
   if (state.visualMode === "original") {
     const remainingMs = Math.max(0, ORIGINAL_COUNTDOWN_MS - state.elapsedMs);
     const remainingSec = Math.ceil(remainingMs / 1000);
-    dividerTimer.textContent = `⏱ ${formatDuration(remainingSec)}`;
+    const label = `⏱ ${formatDuration(remainingSec)}`;
+    dividerTimer.textContent = label;
     dividerTimer.classList.toggle("is-urgent", remainingSec > 0 && remainingSec <= 30);
+    if (hudTimer) hudTimer.textContent = label;
   } else {
-    dividerTimer.textContent = `⏱ ${formatDuration(state.elapsedMs / 1000)}`;
+    const label = `⏱ ${formatDuration(state.elapsedMs / 1000)}`;
+    dividerTimer.textContent = label;
     dividerTimer.classList.remove("is-urgent");
+    if (hudTimer) hudTimer.textContent = label;
   }
 }
 
@@ -3703,11 +4043,12 @@ function runStartCountdown(onComplete, options = {}) {
 
 function endTutorial(completed = true) {
   state.tutorialActive = false;
+  state.tutorialAudioTested = false;
   state.tutorialRushTriggered = false;
   tutorialOverlay.classList.add("hidden");
   tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
-  choiceCards.forEach((c) => c.classList.remove("tutorial-target", "tutorial-wrong-target"));
-  markTutorialCompleted();
+  clearTutorialVisualHighlights();
+  markTutorialCompleted(state.currentMode);
 
   window.SurvivorEngine.holdForCountdown();
 
@@ -3728,10 +4069,123 @@ function endTutorial(completed = true) {
   );
 }
 
-function syncTutorialRushStepUI(nudgeMessage = null) {
-  if (!state.tutorialActive || state.tutorialStep !== TUTORIAL_RUSH_STEP) return;
+function advanceTutorialStep() {
+  if (!state.tutorialActive) return;
+  const steps = getTutorialStepsForMode(state.currentMode);
+  const nextIdx = state.tutorialStep + 1;
+  if (nextIdx >= steps.length) {
+    endTutorial(true);
+    return;
+  }
+  const nextStepId = steps[nextIdx];
+  if (nextStepId === "audio") {
+    state.tutorialAudioTested = false;
+  } else if (nextStepId === "rush") {
+    state.tutorialRushTriggered = false;
+  }
+  state.tutorialStep = nextIdx;
+  if (nextStepId === "practice") {
+    loadQuestion(TUTORIAL_WORD);
+  }
+  renderTutorialStep();
+}
 
-  choiceCards.forEach((c) => c.classList.remove("tutorial-target", "tutorial-wrong-target"));
+function getTutorialAudioSpotlightConfig() {
+  if (state.currentMode === 1 && btnInlineReplay && !btnInlineReplay.classList.contains("hidden")) {
+    return { rect: getElementRectInGamePage(btnInlineReplay, 12, 8), radius: 999, placement: "above" };
+  }
+  if (state.currentMode === 3 && btnReplayAudio && !btnReplayAudio.classList.contains("hidden")) {
+    return { rect: getElementRectInGamePage(btnReplayAudio, 12, 12), radius: 999, placement: "above" };
+  }
+  return { rect: getElementRectInGamePage(practicePanel, 4, 4), radius: 16, placement: "above" };
+}
+
+function syncTutorialAudioStepUI(nudgeMessage = null) {
+  if (!state.tutorialActive || getCurrentTutorialStepId() !== "audio") return;
+
+  clearTutorialVisualHighlights();
+  const mode = state.currentMode;
+
+  if (mode === 1) {
+    if (btnInlineReplay) btnInlineReplay.classList.add("tutorial-audio-pulse");
+    tutorialTitle.textContent = "3. 点击「听发音」重播单词";
+    if (!state.tutorialAudioTested) {
+      tutorialDesc.innerHTML =
+        "点击高亮的<strong>「听发音」</strong>按钮（或点击中文词 / 按键盘 <strong>Tab</strong> 键），即可随时反复听英文发音！先点一次听听看吧。";
+      tutorialActionRow.innerHTML = nudgeMessage
+        ? `<span class="tutorial-live-badge">💡 ${nudgeMessage}</span>`
+        : '<span class="tutorial-live-badge">🔊 请点击高亮的「听发音」按钮试听</span>';
+    } else {
+      tutorialDesc.innerHTML =
+        "听到了吗！在<strong>译文+朗读</strong>模式中，不确定读音时随时点<strong>「听发音」</strong>或按 <strong>Tab</strong> 就能重播。";
+      tutorialActionRow.innerHTML =
+        '<span class="tutorial-live-badge is-done">✅ 已体验听发音（可再点重听）</span>' +
+        '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">下一步 →</button>';
+    }
+  } else if (mode === 3) {
+    if (btnReplayAudio) btnReplayAudio.classList.add("tutorial-audio-pulse");
+    tutorialTitle.textContent = "3. 盲听模式：点击大喇叭听发音";
+    if (!state.tutorialAudioTested) {
+      tutorialDesc.innerHTML =
+        "<strong>纯听发音模式</strong>不会显示中文！请点击高亮的<strong>大喇叭按钮</strong>（或按键盘 <strong>Tab</strong> 键）听英文发音，再盲听拼写。先点一次听听看！";
+      tutorialActionRow.innerHTML = nudgeMessage
+        ? `<span class="tutorial-live-badge">💡 ${nudgeMessage}</span>`
+        : '<span class="tutorial-live-badge">🔊 请点击高亮的大喇叭按钮试听发音</span>';
+    } else {
+      tutorialDesc.innerHTML =
+        "听清楚了吗！盲听时没听清别着急，随时点<strong>大喇叭</strong>或按 <strong>Tab</strong> 就能无限次重播发音。";
+      tutorialActionRow.innerHTML =
+        '<span class="tutorial-live-badge is-done">✅ 已体验重播发音（可再点重听）</span>' +
+        '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">下一步 →</button>';
+    }
+  } else if (mode === 4) {
+    choiceCards.forEach((card) => {
+      const playBtn = card.querySelector(".play-choice-btn");
+      if (playBtn) playBtn.classList.add("tutorial-audio-pulse");
+    });
+    if (btnInlineReplay) btnInlineReplay.classList.add("tutorial-audio-pulse");
+    tutorialTitle.textContent = "3. 听音 4 选 1：试听并选中选项";
+    if (!state.tutorialAudioTested) {
+      tutorialDesc.innerHTML =
+        "在<strong>听音 4 选 1</strong> 模式中，点卡片上的<strong>黄色喇叭 🔊</strong>，或直接按键盘 <strong>1–4</strong>（也可 <strong>← / →</strong>）即可试听并选中选项！先试听一个选项吧。";
+      tutorialActionRow.innerHTML = nudgeMessage
+        ? `<span class="tutorial-live-badge">💡 ${nudgeMessage}</span>`
+        : '<span class="tutorial-live-badge">🔊 按键盘 1–4 或点击黄色喇叭试听发音</span>';
+    } else {
+      tutorialDesc.innerHTML =
+        "太棒了！键盘全程不用鼠标：按 <strong>1–4</strong> 听音并选中卡片，确认答案后按 <strong>空格 / Enter</strong> 即可直接提交开火（也可点击下方数字按钮）！";
+      tutorialActionRow.innerHTML =
+        '<span class="tutorial-live-badge is-done">✅ 已体验试听（按 1–4 选卡 · 空格/Enter 提交）</span>' +
+        '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">下一步 →</button>';
+    }
+  }
+
+  const nextBtn = document.getElementById("btn-tutorial-next");
+  if (nextBtn) {
+    nextBtn.onclick = () => {
+      playKeystrokeSound(false);
+      advanceTutorialStep();
+    };
+  }
+}
+
+function triggerTutorialAudioExperience() {
+  if (!state.tutorialActive || getCurrentTutorialStepId() !== "audio") return;
+  const wasTested = state.tutorialAudioTested;
+  state.tutorialAudioTested = true;
+  if (!wasTested) {
+    syncTutorialAudioStepUI();
+    requestAnimationFrame(() => {
+      const cfg = getTutorialAudioSpotlightConfig();
+      positionSpotlightBox(cfg.rect, cfg.radius, cfg.placement);
+    });
+  }
+}
+
+function syncTutorialRushStepUI(nudgeMessage = null) {
+  if (!state.tutorialActive || getCurrentTutorialStepId() !== "rush") return;
+
+  clearTutorialVisualHighlights();
 
   let suggestedWrongNum = 1;
   if (state.currentMode === 4 && state.currentQuestion) {
@@ -3746,13 +4200,13 @@ function syncTutorialRushStepUI(nudgeMessage = null) {
   const sampleWrongChar = expectedChar === "X" ? "Z" : "X";
 
   if (!state.tutorialRushTriggered) {
-    tutorialTitle.textContent = "3. 试试看！按错会让僵尸暴走";
+    tutorialTitle.textContent = "4. 试试看！按错会让僵尸暴走";
     if (state.currentMode === 4) {
       tutorialDesc.innerHTML =
-        `现在故意点击下方<strong>红色高亮的错误卡片（数字 ${suggestedWrongNum}）</strong>，亲眼看看选错时僵尸会怎样冲向防线！`;
+        `现在故意选错下方<strong>红色高亮的错误卡片（数字 ${suggestedWrongNum}）</strong>：直接点击数字 ${suggestedWrongNum}，或按键盘 <strong>${suggestedWrongNum}</strong> 选中后再按 <strong>空格 / Enter</strong> 提交，看看僵尸会怎样冲向防线！`;
       tutorialActionRow.innerHTML = nudgeMessage
         ? `<span class="tutorial-live-badge">💡 ${nudgeMessage}</span>`
-        : `<span class="tutorial-live-badge is-danger">⚠️ 请点击数字 ${suggestedWrongNum}（或任意错误卡）触发暴走</span>`;
+        : `<span class="tutorial-live-badge is-danger">⚠️ 点击数字 ${suggestedWrongNum}，或按 ${suggestedWrongNum} → 空格/Enter 触发暴走</span>`;
     } else {
       tutorialDesc.innerHTML =
         `现在故意按一个<strong>错误字母</strong>（如按键盘 <strong>${sampleWrongChar}</strong>，不要按 ${expectedChar}），亲眼看看打错字时僵尸会怎样暴走！（触屏轻点下方轨道呼出键盘）`;
@@ -3761,7 +4215,7 @@ function syncTutorialRushStepUI(nudgeMessage = null) {
         : `<span class="tutorial-live-badge is-danger">⚠️ 请按任意错误字母（如 ${sampleWrongChar}）触发暴走</span>`;
     }
   } else {
-    tutorialTitle.textContent = "3. 看到了吗！僵尸暴走加速冲过来了";
+    tutorialTitle.textContent = "4. 看到了吗！僵尸暴走加速冲过来了";
     tutorialDesc.innerHTML =
       "答错字母或选错发音时，僵尸头顶会冒出红色 <strong>【!】</strong> 并立刻<strong>暴走加速冲刺</strong>！稳住准确率才能守住防线。";
     tutorialActionRow.innerHTML =
@@ -3775,7 +4229,7 @@ function syncTutorialRushStepUI(nudgeMessage = null) {
 }
 
 function triggerTutorialRushExperience() {
-  if (!state.tutorialActive || state.tutorialStep !== TUTORIAL_RUSH_STEP) return;
+  if (!state.tutorialActive || getCurrentTutorialStepId() !== "rush") return;
   state.tutorialRushTriggered = true;
   if (state.visualMode === "game") {
     window.SurvivorEngine.triggerTutorialRushSurge();
@@ -3788,21 +4242,23 @@ function triggerTutorialRushExperience() {
 
 function advanceFromTutorialRushStep() {
   if (document.activeElement === mobileInput) mobileInput.blur();
-  choiceCards.forEach((c) => c.classList.remove("tutorial-wrong-target"));
+  clearTutorialVisualHighlights();
   window.SurvivorEngine.resetTutorialZombie();
-  state.tutorialStep = 3;
-  renderTutorialStep();
+  advanceTutorialStep();
 }
 
 function renderTutorialStep() {
   if (!state.tutorialActive) return;
-  const step = state.tutorialStep;
-  tutorialStepBadge.textContent = `新手教程 ${step + 1} / ${TUTORIAL_TOTAL_STEPS}`;
+  const steps = getTutorialStepsForMode(state.currentMode);
+  const stepIdx = state.tutorialStep;
+  const stepId = steps[stepIdx];
+  const modeShort = MODE_SHORT_NAMES[state.currentMode] || `模式 ${state.currentMode}`;
+  tutorialStepBadge.textContent = `新手教程（${modeShort}）${stepIdx + 1} / ${steps.length}`;
 
-  if (step === 0) {
+  if (stepId === "hp") {
     // Step 1: Character Health & Defense Line
     tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
-    choiceCards.forEach((c) => c.classList.remove("tutorial-target", "tutorial-wrong-target"));
+    clearTutorialVisualHighlights();
     window.SurvivorEngine.resetTutorialZombie();
     tutorialTitle.textContent = "1. 看准角色生命值";
     tutorialDesc.innerHTML =
@@ -3811,16 +4267,15 @@ function renderTutorialStep() {
       '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">下一步 →</button>';
     document.getElementById("btn-tutorial-next").onclick = () => {
       playKeystrokeSound(false);
-      state.tutorialStep = 1;
-      renderTutorialStep();
+      advanceTutorialStep();
     };
     requestAnimationFrame(() => {
       positionSpotlightBox(getElementRectInGamePage(hudHp, 10, 7), 999, "below");
     });
-  } else if (step === 1) {
+  } else if (stepId === "zombie") {
     // Step 2: Zombie Appearance & Lock-on Target
     tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
-    choiceCards.forEach((c) => c.classList.remove("tutorial-target", "tutorial-wrong-target"));
+    clearTutorialVisualHighlights();
     window.SurvivorEngine.resetTutorialZombie();
     tutorialTitle.textContent = "2. 僵尸的出现与逼近";
     tutorialDesc.innerHTML =
@@ -3829,67 +4284,98 @@ function renderTutorialStep() {
       '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">下一步 →</button>';
     document.getElementById("btn-tutorial-next").onclick = () => {
       playKeystrokeSound(false);
-      state.tutorialRushTriggered = false;
-      state.tutorialStep = TUTORIAL_RUSH_STEP;
-      renderTutorialStep();
+      advanceTutorialStep();
     };
     requestAnimationFrame(() => {
       positionSpotlightBox(getCanvasRegionRectInGamePage("zombie", 8), 22, "left-of");
     });
-  } else if (step === TUTORIAL_RUSH_STEP) {
-    // Step 3: Interactive Hands-On Zombie Rush Penalty Experience
+  } else if (stepId === "audio") {
+    // Step 3 (Modes 1, 3, 4): Interactive Hands-On Pronunciation Button Teaching
+    tutorialOverlay.classList.add("interactive-step");
+    tutorialOverlay.classList.remove("rush-interactive-step");
+    window.SurvivorEngine.resetTutorialZombie();
+    if (!state.currentQuestion || state.currentQuestion.en !== TUTORIAL_WORD.en) {
+      loadQuestion(TUTORIAL_WORD, { silent: true });
+    }
+    syncTutorialAudioStepUI();
+    requestAnimationFrame(() => {
+      const cfg = getTutorialAudioSpotlightConfig();
+      positionSpotlightBox(cfg.rect, cfg.radius, cfg.placement);
+    });
+  } else if (stepId === "mode2_intro") {
+    // Step 3 (Mode 2): Translation-Only Mode Guidance (no audio button by design)
+    tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
+    clearTutorialVisualHighlights();
+    window.SurvivorEngine.resetTutorialZombie();
+    if (!state.currentQuestion || state.currentQuestion.en !== TUTORIAL_WORD.en) {
+      loadQuestion(TUTORIAL_WORD, { silent: true });
+    }
+    tutorialTitle.textContent = "3. 纯看中文模式：无发音提示";
+    tutorialDesc.innerHTML =
+      "在<strong>纯看中文拼写</strong>模式中，题目只显示这里的中文翻译，<strong>没有英文发音按钮</strong>，专门考验你直接拼写英文单词的能力！";
+    tutorialActionRow.innerHTML =
+      '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">下一步 →</button>';
+    document.getElementById("btn-tutorial-next").onclick = () => {
+      playKeystrokeSound(false);
+      advanceTutorialStep();
+    };
+    requestAnimationFrame(() => {
+      positionSpotlightBox(getElementRectInGamePage(questionTextEl, 16, 8), 16, "above");
+    });
+  } else if (stepId === "rush") {
+    // Step 4: Interactive Hands-On Zombie Rush Penalty Experience
     tutorialOverlay.classList.add("interactive-step", "rush-interactive-step");
     if (!state.tutorialRushTriggered) {
       window.SurvivorEngine.resetTutorialZombie();
     }
     if (!state.currentQuestion || state.currentQuestion.en !== TUTORIAL_WORD.en) {
       loadQuestion(TUTORIAL_WORD, { silent: true });
+    } else if (state.currentMode === 4 && !state.tutorialRushTriggered) {
+      state.mode4SelectedIndex = -1;
+      updateMode4SelectionUI();
     }
     syncTutorialRushStepUI();
     requestAnimationFrame(() => {
       positionSpotlightBox(getRushInteractiveArenaRect(), 16, "top-center");
     });
-  } else if (step === 3) {
-    // Step 4: Skip Button Explanation (explicitly notes skipped words are recorded as errors!)
+  } else if (stepId === "skip") {
+    // Step 5: Skip Button Explanation (notes limit, rush penalty, and error recording)
     tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
-    choiceCards.forEach((c) => c.classList.remove("tutorial-target", "tutorial-wrong-target"));
+    clearTutorialVisualHighlights();
     window.SurvivorEngine.resetTutorialZombie();
     const diffCfg = getActiveDifficultyConfig();
-    tutorialTitle.textContent = "4. 不会的词可点击「跳过」";
+    tutorialTitle.textContent = "5. 不会的词可点击「跳过」";
     tutorialDesc.innerHTML =
-      `遇到实在不会的生词时，可点击题目旁的<strong>「跳过」</strong>切下一题（<strong>当前难度每局最多 ${diffCfg.skipLimit} 次</strong>）。注意：跳过的题目会<strong>记录为错误</strong>，并在结束结算弹窗中列出供你复盘！`;
+      `遇到实在不会的生词时，可点击题目旁的<strong>「跳过」</strong>切下一题（<strong>当前难度每局最多 ${diffCfg.skipLimit} 次</strong>）。注意：跳过不仅会让僵尸短暂暴走，还会<strong>记录为错误</strong>，并在结束结算与历史记录中列出供你复盘！`;
     tutorialActionRow.innerHTML =
       '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">去打倒第一只僵尸 →</button>';
     document.getElementById("btn-tutorial-next").onclick = () => {
       playKeystrokeSound(false);
-      state.tutorialStep = TUTORIAL_PRACTICE_STEP;
-      loadQuestion(TUTORIAL_WORD);
-      renderTutorialStep();
+      advanceTutorialStep();
     };
     requestAnimationFrame(() => {
       positionSpotlightBox(getElementRectInGamePage(btnSkipQuestion, 10, 7), 999, "above");
     });
-  } else if (step === TUTORIAL_PRACTICE_STEP) {
-    // Step 5: Live Hand-Holding Kill of First Zombie!
+  } else if (stepId === "practice") {
+    // Step 6: Live Hand-Holding Kill of First Zombie (tailored to each mode!)
     tutorialOverlay.classList.add("interactive-step");
     tutorialOverlay.classList.remove("rush-interactive-step");
-    choiceCards.forEach((c) => c.classList.remove("tutorial-wrong-target"));
+    clearTutorialVisualHighlights();
     window.SurvivorEngine.resetTutorialZombie();
 
     if (!state.currentQuestion || state.currentQuestion.en !== TUTORIAL_WORD.en) {
       loadQuestion(TUTORIAL_WORD);
     }
 
-    tutorialTitle.textContent = "5. 手把手打倒第一只僵尸";
+    tutorialTitle.textContent = "6. 手把手打倒第一只僵尸";
     if (state.currentMode === 4) {
+      state.mode4SelectedIndex = -1;
+      updateMode4SelectionUI();
       choiceCards.forEach((card, index) => {
         const option = state.mode4Options[index];
         card.classList.toggle("tutorial-target", Boolean(option && option.en === TUTORIAL_WORD.en));
       });
-      tutorialDesc.innerHTML =
-        "先点击下方<strong>黄色喇叭按钮</strong>试听发音，找到对应 <strong>「猫 (cat)」</strong> 的高亮卡片，点数字按钮即可开火击杀！";
-      tutorialActionRow.innerHTML =
-        '<span class="tutorial-live-badge">🎯 请选择高亮卡片开火击杀</span>';
+      updateTutorialMode4PracticeGuidance();
     } else {
       updateTutorialTypingGuidance();
     }
@@ -3900,15 +4386,43 @@ function renderTutorialStep() {
   }
 }
 
+function updateTutorialMode4PracticeGuidance(nudgeMessage = null) {
+  if (!state.tutorialActive || getCurrentTutorialStepId() !== "practice" || state.currentMode !== 4) return;
+  const correctIdx = state.mode4Options.findIndex((opt) => opt && opt.en === TUTORIAL_WORD.en);
+  const correctNum = correctIdx >= 0 ? correctIdx + 1 : 1;
+
+  tutorialDesc.innerHTML =
+    `找到对应 <strong>「猫 (cat)」</strong> 的高亮卡片（数字 <strong>${correctNum}</strong>）：按键盘 <strong>${correctNum}</strong> 听发音并选中，再按 <strong>空格 / Enter</strong> 开火击杀（也可直接点击数字 ${correctNum}）！`;
+
+  if (nudgeMessage) {
+    tutorialActionRow.innerHTML = `<span class="tutorial-live-badge">💡 ${nudgeMessage}</span>`;
+  } else if (state.mode4SelectedIndex === correctIdx && correctIdx >= 0) {
+    tutorialActionRow.innerHTML =
+      `<span class="tutorial-live-badge is-done">🔥 已选中选项 ${correctNum}！现在按 空格 / Enter（或点数字 ${correctNum}）开火击杀</span>`;
+  } else if (state.mode4SelectedIndex >= 0) {
+    tutorialActionRow.innerHTML =
+      `<span class="tutorial-live-badge">🎯 已选中选项 ${state.mode4SelectedIndex + 1}，请按 ${correctNum} 选中高亮卡片后再按 空格 / Enter</span>`;
+  } else {
+    tutorialActionRow.innerHTML =
+      `<span class="tutorial-live-badge">🎯 按键盘 ${correctNum} → 空格/Enter，或直接点数字 ${correctNum} 开火击杀</span>`;
+  }
+}
+
 function updateTutorialTypingGuidance() {
-  if (!state.tutorialActive || state.tutorialStep !== TUTORIAL_PRACTICE_STEP || state.currentMode === 4) return;
+  if (!state.tutorialActive || getCurrentTutorialStepId() !== "practice" || state.currentMode === 4) return;
   const word = state.targetText;
   const nextIdx = state.typedChars.length;
   const nextChar = word[nextIdx];
 
   if (nextChar) {
+    const modeExtra =
+      state.currentMode === 3
+        ? "（随时可点大喇叭或按 <strong>Tab</strong> 重听发音）"
+        : state.currentMode === 1
+        ? "（随时可点「听发音」或按 <strong>Tab</strong> 重听）"
+        : "（触屏轻点下方轨道呼出键盘）";
     tutorialDesc.innerHTML =
-      `轮到你出手了！请按键盘依次输入 <strong>${word.split("").join(" → ")}</strong>（触屏轻点下方轨道呼出键盘），拼完立即开火击杀僵尸！`;
+      `轮到你出手了！请按键盘依次输入 <strong>${word.split("").join(" → ")}</strong>${modeExtra}，拼完立即开火击杀僵尸！`;
     tutorialActionRow.innerHTML =
       `<span class="tutorial-live-badge">⌨️ 下一个按键：<strong>${nextChar.toUpperCase()}</strong>（${nextIdx}/${word.length}）</span>`;
   } else {
@@ -3916,7 +4430,7 @@ function updateTutorialTypingGuidance() {
       '<span class="tutorial-live-badge">💥 发射！击杀第一只僵尸！</span>';
   }
 
-  // Show faint ghost letter in active slot during tutorial step 4 so player never gets stuck
+  // Show faint ghost letter in active slot during tutorial practice step so player never gets stuck
   state.slotElements.forEach((slot, idx) => {
     slot.classList.remove("tutorial-ghost");
     if (idx === nextIdx && !slot.classList.contains("wrong")) {
@@ -4048,11 +4562,12 @@ function navigateBack() {
     const leaving = state.history.pop();
     if (leaving === "page-game") {
       state.tutorialActive = false;
+      state.tutorialAudioTested = false;
       state.tutorialRushTriggered = false;
       syncTapFrenzyUI(false);
       tutorialOverlay.classList.add("hidden");
       tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
-      choiceCards.forEach((c) => c.classList.remove("tutorial-target", "tutorial-wrong-target"));
+      clearTutorialVisualHighlights();
       window.SurvivorEngine.stop();
     }
     updateNavigationUI();
@@ -4512,6 +5027,9 @@ function updateDividerUI() {
   }
   dividerStreak.textContent = `🔥 ${state.streak} 连击`;
   dividerScore.textContent = `${state.score} 分`;
+  if (hudStreak) {
+    hudStreak.textContent = `🔥 ${state.streak}`;
+  }
 }
 
 function recordMissedWord(q, reason = "mistake") {
@@ -4642,11 +5160,12 @@ function skipCurrentQuestion() {
 // Game Lifecycle & Question Progression
 // =========================================================================
 function startGameMode(mode, options = {}) {
+  unlockMobileAudio();
   const isOriginal = state.visualMode === "original";
   const isRewrite = state.practiceTarget === "rewrite";
   const diffCfg = getActiveDifficultyConfig();
   const shouldRunTutorial =
-    !isOriginal && !isRewrite && (Boolean(options.forceTutorial) || !hasCompletedTutorial());
+    !isOriginal && !isRewrite && (Boolean(options.forceTutorial) || !hasCompletedTutorial(mode));
 
   cancelCountdown();
   if (nextQuestionTimerId) {
@@ -4666,7 +5185,7 @@ function startGameMode(mode, options = {}) {
   state.totalAnsweredInRun = 0;
   state.questionsAnsweredInChunk = 0;
   state.usedWordsInRun = new Set();
-  state.queuedNextQuestion = null;
+  state.queuedNextQuestions = [];
   state.missedWords = [];
   state.wrongCountOnCurrent = 0;
   state.skipsUsed = 0;
@@ -4839,7 +5358,7 @@ function handleQuestionComplete() {
     }
   }
 
-  if (state.tutorialActive && state.tutorialStep === TUTORIAL_PRACTICE_STEP) {
+  if (state.tutorialActive && getCurrentTutorialStepId() === "practice") {
     // Celebrate killing the very first tutorial zombie, then launch 3-2-1 countdown & real wave!
     tutorialActionRow.innerHTML =
       '<span class="tutorial-live-badge">🎉 击杀成功！准备正式倒数开战...</span>';
@@ -4886,7 +5405,7 @@ function handleQuestionComplete() {
       return;
     }
     advanceToNextQuestion();
-  }, 420);
+  }, NEXT_QUESTION_DELAY_MS);
 }
 
 function handleGameOver(kills, wave, isOriginalFinish = false, isRewriteComplete = false, isTimeUp = false) {
@@ -5104,19 +5623,26 @@ function replayCurrentQuestionAudio() {
 function prefetchNextQuestionAudio() {
   if (state.tutorialActive || state.isGameOver) return;
   if (state.currentMode !== 1 && state.currentMode !== 3) return;
+
   if (state.practiceTarget === "rewrite") {
-    const nextRewrite = state.rewriteSessionWords[state.rewriteSessionIndex + 1];
-    if (nextRewrite && nextRewrite.en) {
-      preloadEnglishWordAudio(nextRewrite.en);
+    for (let offset = 1; offset <= AUDIO_PREFETCH_LOOKAHEAD; offset++) {
+      const nextRewrite = state.rewriteSessionWords[state.rewriteSessionIndex + offset];
+      if (nextRewrite && nextRewrite.en) {
+        preloadEnglishWordAudio(nextRewrite.en);
+      }
     }
     return;
   }
-  if (state.queuedNextQuestion && state.queuedNextQuestion.stage === state.currentStage) {
-    return;
-  }
-  const upcoming = pickProgressiveQuestion();
-  if (upcoming && upcoming.en) {
-    state.queuedNextQuestion = { question: upcoming, stage: state.currentStage };
+
+  // Keep only queued items matching the active stage, then top up to 3 pre-buffered words ahead
+  state.queuedNextQuestions = state.queuedNextQuestions.filter(
+    (entry) => entry && entry.stage === state.currentStage && entry.question && entry.question.en
+  );
+
+  while (state.queuedNextQuestions.length < AUDIO_PREFETCH_LOOKAHEAD) {
+    const upcoming = pickProgressiveQuestion();
+    if (!upcoming || !upcoming.en) break;
+    state.queuedNextQuestions.push({ question: upcoming, stage: state.currentStage });
     preloadEnglishWordAudio(upcoming.en);
   }
 }
@@ -5128,15 +5654,16 @@ function loadQuestion(overrideQuestion = null, options = {}) {
 
   let q = overrideQuestion;
   if (!q) {
-    if (
-      state.practiceTarget !== "rewrite" &&
-      state.queuedNextQuestion &&
-      state.queuedNextQuestion.stage === state.currentStage
-    ) {
-      q = state.queuedNextQuestion.question;
-      state.queuedNextQuestion = null;
-    } else {
-      state.queuedNextQuestion = null;
+    if (state.practiceTarget !== "rewrite" && state.queuedNextQuestions.length > 0) {
+      while (state.queuedNextQuestions.length > 0) {
+        const nextEntry = state.queuedNextQuestions.shift();
+        if (nextEntry && nextEntry.stage === state.currentStage && nextEntry.question) {
+          q = nextEntry.question;
+          break;
+        }
+      }
+    }
+    if (!q) {
       q = pickProgressiveQuestion();
     }
   }
@@ -5154,17 +5681,25 @@ function loadQuestion(overrideQuestion = null, options = {}) {
   btnReplayAudio.onclick = null;
   typingArea.classList.add("hidden");
   choicesArea.classList.add("hidden");
+  if (mode4ShortcutHintEl) mode4ShortcutHintEl.classList.add("hidden");
 
-  const shouldSpeakNow = !options.silent && !(state.tutorialActive && state.tutorialStep < TUTORIAL_PRACTICE_STEP);
+  const shouldSpeakNow =
+    !options.silent && !(state.tutorialActive && getCurrentTutorialStepId() !== "practice");
 
   if (state.currentMode === 1) {
     questionTextEl.textContent = q.zh;
     questionTextEl.classList.remove("hidden");
     questionTextEl.classList.add("clickable");
-    questionTextEl.onclick = () => speakText(q.en, "en-US");
+    questionTextEl.onclick = () => {
+      speakText(q.en, "en-US");
+      triggerTutorialAudioExperience();
+    };
 
     btnInlineReplay.classList.remove("hidden");
-    btnInlineReplay.onclick = () => speakText(q.en, "en-US");
+    btnInlineReplay.onclick = () => {
+      speakText(q.en, "en-US");
+      triggerTutorialAudioExperience();
+    };
 
     typingArea.classList.remove("hidden");
     renderLetterSlots(state.targetText);
@@ -5182,7 +5717,10 @@ function loadQuestion(overrideQuestion = null, options = {}) {
     renderLetterSlots(state.targetText);
   } else if (state.currentMode === 3) {
     btnReplayAudio.classList.remove("hidden");
-    btnReplayAudio.onclick = () => speakText(q.en, "en-US");
+    btnReplayAudio.onclick = () => {
+      speakText(q.en, "en-US");
+      triggerTutorialAudioExperience();
+    };
 
     typingArea.classList.remove("hidden");
     renderLetterSlots(state.targetText);
@@ -5196,18 +5734,29 @@ function loadQuestion(overrideQuestion = null, options = {}) {
     questionTextEl.textContent = q.zh;
     questionTextEl.classList.remove("hidden");
     questionTextEl.classList.add("clickable");
-    questionTextEl.onclick = () => speakText(q.zh, "zh-CN");
+    questionTextEl.onclick = () => {
+      speakText(q.zh, "zh-CN");
+      triggerTutorialAudioExperience();
+    };
 
     btnInlineReplay.classList.remove("hidden");
-    btnInlineReplay.onclick = () => speakText(q.zh, "zh-CN");
+    btnInlineReplay.onclick = () => {
+      speakText(q.zh, "zh-CN");
+      triggerTutorialAudioExperience();
+    };
 
     choicesArea.classList.remove("hidden");
+    if (mode4ShortcutHintEl) mode4ShortcutHintEl.classList.remove("hidden");
     setupMode4Choices(q);
     if (shouldSpeakNow) speakText(q.zh, "zh-CN");
   }
 
-  if (state.tutorialActive && state.tutorialStep === TUTORIAL_PRACTICE_STEP && state.currentMode !== 4) {
-    updateTutorialTypingGuidance();
+  if (state.tutorialActive && getCurrentTutorialStepId() === "practice") {
+    if (state.currentMode === 4) {
+      updateTutorialMode4PracticeGuidance();
+    } else {
+      updateTutorialTypingGuidance();
+    }
   }
 }
 
@@ -5306,8 +5855,13 @@ function handleTypingKey(key) {
     return;
   }
 
-  // Interactive Tutorial Step 3: Let player intentionally press a wrong letter to trigger zombie rush
-  if (state.tutorialActive && state.tutorialStep === TUTORIAL_RUSH_STEP) {
+  // During interactive Audio step, focus on clicking the speaker button / pressing Tab rather than typing
+  if (state.tutorialActive && getCurrentTutorialStepId() === "audio") {
+    return;
+  }
+
+  // Interactive Tutorial Rush Step: Let player intentionally press a wrong letter to trigger zombie rush
+  if (state.tutorialActive && getCurrentTutorialStepId() === "rush") {
     if (!/^[a-zA-Z]$/.test(key)) return;
     const slot = state.slotElements[0];
     if (!slot) return;
@@ -5326,7 +5880,7 @@ function handleTypingKey(key) {
     slot.textContent = typedChar;
     slot.classList.add("wrong");
     setTimeout(() => {
-      if (state.tutorialActive && state.tutorialStep === TUTORIAL_RUSH_STEP) {
+      if (state.tutorialActive && getCurrentTutorialStepId() === "rush") {
         slot.textContent = "";
         slot.classList.remove("wrong");
       }
@@ -5405,8 +5959,147 @@ function handleTypingKey(key) {
 }
 
 // =========================================================================
-// Mode 4: Audio Selection (Preserved 4-Card Flow)
+// Mode 4: Audio Selection (Mouse + Full Keyboard 1–4 / ←→ + Space/Enter)
 // =========================================================================
+function updateMode4SelectionUI(nudgeNoSelection = false) {
+  const selectedIdx = state.mode4SelectedIndex;
+  choiceCards.forEach((card, index) => {
+    const isSelected = index === selectedIdx;
+    card.classList.toggle("is-selected", isSelected);
+    card.setAttribute("aria-selected", isSelected ? "true" : "false");
+  });
+
+  if (mode4ShortcutHintEl) {
+    const isTouch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+    mode4ShortcutHintEl.classList.toggle("is-armed", selectedIdx >= 0 && !nudgeNoSelection);
+    if (nudgeNoSelection) {
+      mode4ShortcutHintEl.textContent = "请先按键盘 1–4 选中一个选项，再按 空格 / Enter 提交！";
+      mode4ShortcutHintEl.classList.remove("is-nudge");
+      void mode4ShortcutHintEl.offsetWidth;
+      mode4ShortcutHintEl.classList.add("is-nudge");
+    } else {
+      mode4ShortcutHintEl.classList.remove("is-nudge");
+      if (isTouch) {
+        mode4ShortcutHintEl.textContent =
+          selectedIdx >= 0
+            ? `已选中选项 ${selectedIdx + 1} · 点数字提交（或按 空格 / Enter）`
+            : "点喇叭听发音 · 点数字作答";
+      } else if (selectedIdx >= 0) {
+        mode4ShortcutHintEl.textContent = `已选中选项 ${selectedIdx + 1} · 按 空格 / Enter 提交答案（按 1–4 切换）`;
+      } else {
+        mode4ShortcutHintEl.textContent = "按 1–4 试听并选中 · 按 空格 / Enter 提交答案 · 按 Tab 重听题目";
+      }
+    }
+  }
+
+  if (state.tutorialActive && getCurrentTutorialStepId() === "practice" && state.currentMode === 4) {
+    updateTutorialMode4PracticeGuidance();
+  }
+}
+
+function selectMode4Option(index, options = {}) {
+  const { speak = true } = options;
+  if (
+    state.currentMode !== 4 ||
+    state.isPaused ||
+    state.isCountingDown ||
+    state.isStageBannerOpen ||
+    state.isTapFrenzy ||
+    state.isGameOver ||
+    (state.tutorialActive && !isTutorialInteractiveStep())
+  ) {
+    return;
+  }
+  const option = state.mode4Options[index];
+  if (!option) return;
+
+  if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === "function") {
+    document.activeElement.blur();
+  }
+
+  state.mode4SelectedIndex = index;
+  updateMode4SelectionUI();
+  playKeystrokeSound(false);
+  if (speak) {
+    speakText(option.en, "en-US");
+  }
+  if (state.tutorialActive && getCurrentTutorialStepId() === "audio") {
+    triggerTutorialAudioExperience();
+  }
+}
+
+function submitMode4Choice(index) {
+  const correctQuestion = state.currentQuestion;
+  const option = state.mode4Options[index];
+  const card = choiceCards[index];
+  if (
+    !correctQuestion ||
+    !option ||
+    !card ||
+    state.isTransitioning ||
+    state.isPaused ||
+    state.isCountingDown ||
+    state.isStageBannerOpen ||
+    state.isTapFrenzy ||
+    state.isGameOver ||
+    (state.tutorialActive && !isTutorialInteractiveStep())
+  ) {
+    return;
+  }
+
+  if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === "function") {
+    document.activeElement.blur();
+  }
+
+  state.mode4SelectedIndex = index;
+  updateMode4SelectionUI();
+
+  // Interactive Audio Step: teach student to listen before picking a number
+  if (state.tutorialActive && getCurrentTutorialStepId() === "audio") {
+    playKeystrokeSound(false);
+    syncTutorialAudioStepUI("这一步先按 1–4 或点击黄色喇叭 🔊 试听英文发音，听完按空格/回车或「下一步」继续！");
+    return;
+  }
+
+  // Interactive Tutorial Rush Step: Let player intentionally pick a wrong card to experience zombie rush
+  if (state.tutorialActive && getCurrentTutorialStepId() === "rush") {
+    if (option.en === correctQuestion.en) {
+      playKeystrokeSound(false);
+      syncTutorialRushStepUI("这是正确答案！这一步请先故意选红色高亮的错误卡片，体验僵尸暴走");
+      return;
+    }
+    playKeystrokeSound(true);
+    card.classList.add("wrong");
+    setTimeout(() => {
+      card.classList.remove("wrong");
+    }, 380);
+    triggerTutorialRushExperience();
+    return;
+  }
+
+  if (option.en === correctQuestion.en) {
+    card.classList.remove("tutorial-target", "is-selected");
+    card.classList.add("correct");
+    handleQuestionComplete();
+  } else {
+    playKeystrokeSound(true);
+    state.streak = 0;
+    state.wrongCountOnCurrent++;
+    recordMissedWord(correctQuestion);
+    updateDividerUI();
+    if (state.visualMode === "game" && !state.tutorialActive) {
+      window.SurvivorEngine.onWrongInput({
+        consecutiveWrong: state.wrongCountOnCurrent
+      });
+    }
+
+    card.classList.add("wrong");
+    setTimeout(() => {
+      card.classList.remove("wrong");
+    }, 350);
+  }
+}
+
 function setupMode4Choices(correctQuestion) {
   const tier = getActiveWordLengthTier();
   const pool =
@@ -5415,70 +6108,32 @@ function setupMode4Choices(correctQuestion) {
       : getExtendedDictionaryPool();
   const pickedDistractors = pickRandomItems(pool, 3, correctQuestion.en, Math.max(tier.max, 5));
   state.mode4Options = shuffleArray([correctQuestion, ...pickedDistractors]);
+  state.mode4SelectedIndex = -1;
 
   choiceCards.forEach((card, index) => {
-    card.classList.remove("correct", "wrong", "tutorial-target", "tutorial-wrong-target");
+    card.classList.remove("correct", "wrong", "is-selected", "tutorial-target", "tutorial-wrong-target");
     const option = state.mode4Options[index];
     preloadEnglishWordAudio(option.en);
     const playBtn = card.querySelector(".play-choice-btn");
     const selectBtn = card.querySelector(".select-choice-btn");
 
-    if (state.tutorialActive && state.tutorialStep === TUTORIAL_PRACTICE_STEP && option.en === correctQuestion.en) {
+    if (state.tutorialActive && getCurrentTutorialStepId() === "practice" && option.en === correctQuestion.en) {
       card.classList.add("tutorial-target");
     }
 
     playBtn.onclick = (e) => {
       e.stopPropagation();
-      if (state.isPaused || state.isCountingDown || state.isStageBannerOpen || state.isTapFrenzy || state.isGameOver || (state.tutorialActive && !isTutorialInteractiveStep())) return;
-      playKeystrokeSound(false);
-      speakText(option.en, "en-US");
+      playBtn.blur();
+      selectMode4Option(index, { speak: true });
     };
 
     selectBtn.onclick = () => {
       selectBtn.blur();
-      if (state.isTransitioning || state.isPaused || state.isCountingDown || state.isStageBannerOpen || state.isTapFrenzy || state.isGameOver || (state.tutorialActive && !isTutorialInteractiveStep())) {
-        return;
-      }
-
-      // Interactive Tutorial Step 3: Let player intentionally pick a wrong card to experience zombie rush
-      if (state.tutorialActive && state.tutorialStep === TUTORIAL_RUSH_STEP) {
-        if (option.en === correctQuestion.en) {
-          playKeystrokeSound(false);
-          syncTutorialRushStepUI("这是正确答案！这一步请先故意点击红色高亮的错误卡片，体验僵尸暴走");
-          return;
-        }
-        playKeystrokeSound(true);
-        card.classList.add("wrong");
-        setTimeout(() => {
-          card.classList.remove("wrong");
-        }, 380);
-        triggerTutorialRushExperience();
-        return;
-      }
-
-      if (option.en === correctQuestion.en) {
-        card.classList.remove("tutorial-target");
-        card.classList.add("correct");
-        handleQuestionComplete();
-      } else {
-        playKeystrokeSound(true);
-        state.streak = 0;
-        state.wrongCountOnCurrent++;
-        recordMissedWord(correctQuestion);
-        updateDividerUI();
-        if (state.visualMode === "game" && !state.tutorialActive) {
-          window.SurvivorEngine.onWrongInput({
-            consecutiveWrong: state.wrongCountOnCurrent
-          });
-        }
-
-        card.classList.add("wrong");
-        setTimeout(() => {
-          card.classList.remove("wrong");
-        }, 350);
-      }
+      submitMode4Choice(index);
     };
   });
+
+  updateMode4SelectionUI();
 }
 
 // =========================================================================
@@ -5496,6 +6151,9 @@ function updateDeviceHint() {
         ? "轻点轨道呼出键盘 · 点按钮重播发音"
         : "按 Tab 重播发音 · 直接键盘输入";
     }
+  }
+  if (state.currentMode === 4) {
+    updateMode4SelectionUI();
   }
 }
 
@@ -5664,9 +6322,7 @@ btnResumeFromSettings.addEventListener("click", () => {
 
 btnReplayTutorial.addEventListener("click", () => {
   playKeystrokeSound(false);
-  try {
-    localStorage.removeItem(TUTORIAL_STORAGE_KEY);
-  } catch (_) {}
+  resetAllTutorials();
   state.practiceTarget = "normal";
   state.rewriteCustomWords = null;
   state.visualMode = "game";
@@ -5839,31 +6495,47 @@ window.addEventListener("keydown", (e) => {
   const currentPage = state.history[state.history.length - 1];
   if (currentPage !== "page-game" || state.isGameOver) return;
 
-  // During non-interactive tutorial steps (1, 2, 4), Enter/Space advances smoothly
+  const isConfirmKey = e.key === "Enter" || e.key === " " || e.code === "Space";
+
+  // During non-interactive tutorial steps, Enter/Space advances smoothly
   if (state.tutorialActive && !isTutorialInteractiveStep()) {
-    if (e.key === "Enter" || e.key === " ") {
+    if (isConfirmKey) {
       e.preventDefault();
       playKeystrokeSound(false);
-      const nextStep = state.tutorialStep + 1;
-      if (nextStep === TUTORIAL_RUSH_STEP) {
-        state.tutorialRushTriggered = false;
-      }
-      state.tutorialStep = nextStep;
-      if (nextStep === TUTORIAL_PRACTICE_STEP) {
-        loadQuestion(TUTORIAL_WORD);
-      }
-      renderTutorialStep();
+      advanceTutorialStep();
     }
     return;
   }
 
-  // During interactive Step 3, Enter/Space advances only AFTER player has experienced the rush
-  if (state.tutorialActive && state.tutorialStep === TUTORIAL_RUSH_STEP) {
-    if (e.key === "Enter" || e.key === " ") {
+  // During interactive Audio step, Enter/Space advances only AFTER player has tried playing pronunciation
+  if (state.tutorialActive && getCurrentTutorialStepId() === "audio") {
+    if (isConfirmKey) {
+      e.preventDefault();
+      if (state.tutorialAudioTested) {
+        playKeystrokeSound(false);
+        advanceTutorialStep();
+      } else if (state.currentMode === 4) {
+        playKeystrokeSound(false);
+        syncTutorialAudioStepUI("请先按键盘 1–4 或点击黄色喇叭 🔊 试听任意选项的发音！");
+      }
+      return;
+    }
+  }
+
+  // During interactive Rush step, Enter/Space submits selected card in Mode 4 (before rush), or advances AFTER rush
+  if (state.tutorialActive && getCurrentTutorialStepId() === "rush") {
+    if (isConfirmKey) {
       e.preventDefault();
       if (state.tutorialRushTriggered) {
         playKeystrokeSound(false);
         advanceFromTutorialRushStep();
+      } else if (state.currentMode === 4) {
+        if (state.mode4SelectedIndex >= 0) {
+          submitMode4Choice(state.mode4SelectedIndex);
+        } else {
+          playKeystrokeSound(false);
+          syncTutorialRushStepUI("请先按键盘 1–4 选中红色高亮的错误卡片，再按空格或回车提交！");
+        }
       }
       return;
     }
@@ -5886,17 +6558,45 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Tab") {
     e.preventDefault();
     replayCurrentQuestionAudio();
+    if (state.tutorialActive && getCurrentTutorialStepId() === "audio" && state.currentMode !== 2) {
+      triggerTutorialAudioExperience();
+    }
     return;
   }
 
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
 
-  if (state.currentMode === 4 && /^[1-4]$/.test(e.key)) {
-    const idx = parseInt(e.key, 10) - 1;
-    const option = state.mode4Options[idx];
-    if (option) {
-      playKeystrokeSound(false);
-      speakText(option.en, "en-US");
+  if (state.currentMode === 4) {
+    if (/^[1-4]$/.test(e.key)) {
+      e.preventDefault();
+      const idx = parseInt(e.key, 10) - 1;
+      selectMode4Option(idx, { speak: true });
+      return;
+    }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      const count = state.mode4Options.length || 4;
+      const nextIdx =
+        state.mode4SelectedIndex < 0
+          ? e.key === "ArrowLeft"
+            ? count - 1
+            : 0
+          : (state.mode4SelectedIndex + (e.key === "ArrowRight" ? 1 : -1) + count) % count;
+      selectMode4Option(nextIdx, { speak: true });
+      return;
+    }
+    if (isConfirmKey) {
+      e.preventDefault();
+      if (state.mode4SelectedIndex >= 0) {
+        submitMode4Choice(state.mode4SelectedIndex);
+      } else {
+        playKeystrokeSound(false);
+        updateMode4SelectionUI(true);
+        if (state.tutorialActive && getCurrentTutorialStepId() === "practice") {
+          updateTutorialMode4PracticeGuidance("请先按键盘 1–4 试听并选中卡片，再按空格或回车提交！");
+        }
+      }
+      return;
     }
     return;
   }

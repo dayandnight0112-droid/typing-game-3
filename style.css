@@ -43,19 +43,19 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 14px;
+  padding: 0;
 }
 
-/* Main Centered Responsive Game Shell (PC-first, scales cleanly to iPad & Mobile) */
+/* Full-Screen Responsive Game Shell (Background fills full viewport; inner cards stay cleanly centered) */
 #game-shell {
   width: 100%;
-  max-width: 920px;
+  max-width: none;
   height: 100%;
-  max-height: 880px;
+  max-height: none;
   background: var(--bg-shell);
-  border: 3px solid var(--border-dark);
-  border-radius: 22px;
-  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -886,7 +886,7 @@ body.theme-original .pregame-bg-slideshow {
    HISTORY & REWRITE PRACTICE PAGE
    ========================================================= */
 .page.history-page {
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
   padding: 18px 20px;
 }
@@ -894,7 +894,7 @@ body.theme-original .pregame-bg-slideshow {
 .history-wrapper {
   width: 100%;
   max-width: 740px;
-  max-height: 100%;
+  max-height: min(760px, 100%);
   background: rgba(251, 247, 236, 0.94);
   backdrop-filter: blur(8px);
   border: 3.5px solid #123c2a;
@@ -2137,6 +2137,28 @@ body.theme-original .choice-card:hover {
   transform: none;
 }
 
+body.theme-original .choice-card.is-selected {
+  border-color: #18181b;
+  background: #fafafa;
+  box-shadow: 0 0 0 2px rgba(24, 24, 27, 0.14);
+}
+
+body.theme-original .choice-card.is-selected .select-choice-btn {
+  background: #18181b;
+  color: #ffffff;
+  border-color: #18181b;
+}
+
+body.theme-original .mode4-shortcut-hint {
+  color: #71717a;
+}
+
+body.theme-original .mode4-shortcut-hint.is-armed {
+  color: #18181b;
+  background: #f4f4f5;
+  border-color: #d4d4d8;
+}
+
 body.theme-original .choice-card.correct {
   border-color: #16a34a;
   background-color: #f0fdf4;
@@ -3063,6 +3085,41 @@ body.theme-original .timer-chip.is-urgent {
   transform: translateY(-2px);
 }
 
+.choice-card.is-selected {
+  transform: translateY(-3px);
+  border-color: #2563eb;
+  background: #eff6ff;
+  box-shadow: 0 4px 0 #1d4ed8, 0 0 0 3px rgba(59, 130, 246, 0.34);
+}
+
+.choice-card.is-selected .play-choice-btn {
+  background: #fde047;
+}
+
+.choice-card.is-selected .select-choice-btn {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #1d4ed8;
+}
+
+.choice-card.tutorial-target.is-selected {
+  border-color: #2563eb;
+  background: #eff6ff;
+  box-shadow: 0 4px 0 #1d4ed8, 0 0 0 4px rgba(250, 204, 21, 0.55);
+}
+
+.choice-card.tutorial-wrong-target.is-selected {
+  border-color: #dc2626;
+  background: #fee2e2;
+  box-shadow: 0 4px 0 #b91c1c, 0 0 0 4px rgba(239, 68, 68, 0.45);
+}
+
+.choice-card.tutorial-wrong-target.is-selected .select-choice-btn {
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #991b1b;
+}
+
 .choice-card.tutorial-target {
   border-color: #f59e0b;
   background: #fffbeb;
@@ -3082,6 +3139,25 @@ body.theme-original .timer-chip.is-urgent {
   }
   50% {
     box-shadow: 0 3px 0 #ef4444, 0 0 0 6px rgba(239, 68, 68, 0.48);
+  }
+}
+
+.tutorial-audio-pulse {
+  position: relative;
+  z-index: 2;
+  border-color: #f59e0b !important;
+  box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.55), 0 4px 14px rgba(245, 158, 11, 0.4) !important;
+  animation: audioTargetPulse 1.25s ease-in-out infinite;
+}
+
+@keyframes audioTargetPulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.45), 0 4px 12px rgba(245, 158, 11, 0.32);
+  }
+  50% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 8px rgba(250, 204, 21, 0.72), 0 6px 18px rgba(245, 158, 11, 0.52);
   }
 }
 
@@ -3138,6 +3214,31 @@ body.theme-original .timer-chip.is-urgent {
 .select-choice-btn:hover {
   background: var(--ink);
   color: #ffffff;
+}
+
+.mode4-shortcut-hint {
+  margin-top: 2px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #64748b;
+  text-align: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1.5px solid transparent;
+  transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+
+.mode4-shortcut-hint.is-armed {
+  color: #1d4ed8;
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.mode4-shortcut-hint.is-nudge {
+  color: #b45309;
+  background: #fef3c7;
+  border-color: #f59e0b;
+  animation: shake 0.24s ease;
 }
 
 /* =========================================================
@@ -3963,13 +4064,13 @@ body.theme-original .char-slot.easy-hint {
    ========================================================= */
 @media (max-width: 1024px) {
   #app {
-    padding: 8px;
+    padding: 0;
   }
 
   #game-shell {
-    max-width: 760px;
-    max-height: 100%;
-    border-radius: 18px;
+    max-width: none;
+    max-height: none;
+    border-radius: 0;
   }
 }
 
@@ -4235,5 +4336,337 @@ body.theme-original .char-slot.easy-hint {
   .stage-banner-frame {
     min-width: calc(100% - 28px);
     padding: 22px 24px 20px;
+  }
+}
+
+/* =========================================================
+   FULL-SCREEN RESPONSIVE ZOMBIE MODE
+   Full-viewport battlefield + transparent above-road typing
+   ========================================================= */
+.hud-timer,
+.hud-streak {
+  background: rgba(15, 23, 42, 0.8);
+  color: #f8fafc;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.hud-streak {
+  color: #fde68a;
+}
+
+body.fullscreen-zombie-game #app {
+  padding: 0;
+  width: 100vw;
+  height: 100dvh;
+}
+
+body.fullscreen-zombie-game #game-shell {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+body.fullscreen-zombie-game .top-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 56px;
+  padding: 10px 16px 0;
+  background: transparent;
+  border-bottom: none;
+  pointer-events: none;
+  z-index: 26;
+}
+
+body.fullscreen-zombie-game .top-bar::before,
+body.fullscreen-zombie-game .top-bar::after {
+  display: none;
+}
+
+body.fullscreen-zombie-game .top-brand {
+  display: none;
+}
+
+body.fullscreen-zombie-game .top-bar-left,
+body.fullscreen-zombie-game .top-bar-right {
+  pointer-events: none;
+}
+
+body.fullscreen-zombie-game .top-bar .icon-btn {
+  pointer-events: auto;
+}
+
+body.fullscreen-zombie-game .page.game-page {
+  padding: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+body.fullscreen-zombie-game .stage-viewport {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+}
+
+body.fullscreen-zombie-game .hud-left {
+  top: 12px;
+  left: 16px;
+  z-index: 22;
+}
+
+body.fullscreen-zombie-game .hud-right {
+  top: 12px;
+  right: 112px;
+  z-index: 22;
+}
+
+/* Remove bottom divider bar in full-screen Zombie Mode */
+body.fullscreen-zombie-game .practice-divider {
+  display: none !important;
+}
+
+/* Fully transparent typing overlay strictly ABOVE the highway road & guardrail */
+body.fullscreen-zombie-game .practice-panel {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(94vw, 820px);
+  height: calc(var(--above-road-limit, 38vh) - 54px);
+  min-height: 112px;
+  max-height: calc(100dvh - 180px);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 4px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(6px, 1.3vh, 14px);
+  z-index: 16;
+  pointer-events: none;
+}
+
+body.fullscreen-zombie-game .practice-panel .question-text,
+body.fullscreen-zombie-game .practice-panel .inline-speaker-pill,
+body.fullscreen-zombie-game .practice-panel .speaker-btn,
+body.fullscreen-zombie-game .practice-panel .skip-question-btn,
+body.fullscreen-zombie-game .practice-panel .roller-viewport,
+body.fullscreen-zombie-game .practice-panel .choice-card,
+body.fullscreen-zombie-game .practice-panel .tap-frenzy-banner {
+  pointer-events: auto;
+}
+
+body.fullscreen-zombie-game .question-area {
+  min-height: 0;
+  gap: 6px;
+}
+
+/* Crisp white halo on dark ink so transparent text stays razor-sharp over all 5 sky/scenery maps */
+body.fullscreen-zombie-game .question-text {
+  font-size: clamp(1.4rem, 2.7vw, 2.2rem);
+  font-weight: 900;
+  color: #18181b;
+  padding: 2px 8px;
+  text-shadow:
+    -2px -2px 0 #ffffff,
+     2px -2px 0 #ffffff,
+    -2px  2px 0 #ffffff,
+     2px  2px 0 #ffffff,
+     0    0   10px rgba(255, 255, 255, 0.95),
+     0    4px 12px rgba(0, 0, 0, 0.22);
+}
+
+body.fullscreen-zombie-game .skip-question-btn {
+  border-color: var(--border-dark);
+  box-shadow: 0 2px 0 var(--border-dark);
+}
+
+body.fullscreen-zombie-game .skip-reveal-toast {
+  position: static;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+
+/* Completely transparent roller track — only crisp letter boxes float above the road */
+body.fullscreen-zombie-game .typing-area {
+  gap: 5px;
+}
+
+body.fullscreen-zombie-game .roller-viewport {
+  height: clamp(58px, 8vh, 72px);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%);
+}
+
+body.fullscreen-zombie-game .roller-focus-frame {
+  background: transparent;
+  border: 2px dashed rgba(24, 24, 27, 0.3);
+}
+
+body.fullscreen-zombie-game {
+  --slot-size: clamp(40px, 4.2vw, 50px);
+  --slot-height: clamp(46px, 5vw, 56px);
+}
+
+body.fullscreen-zombie-game .char-slot {
+  border: 2.5px solid #18181b;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 3px 0 #18181b, 0 4px 12px rgba(0, 0, 0, 0.16);
+  font-size: clamp(1.4rem, 2vw, 1.8rem);
+}
+
+body.fullscreen-zombie-game .char-slot.active {
+  background: #fffbeb;
+  box-shadow: 0 3px 0 #18181b, 0 0 0 3px rgba(250, 204, 21, 0.55);
+}
+
+body.fullscreen-zombie-game .char-slot.filled {
+  border-color: #15803d;
+  background: #f0fdf4;
+  box-shadow: 0 3px 0 #15803d, 0 4px 10px rgba(0, 0, 0, 0.14);
+}
+
+body.fullscreen-zombie-game .char-slot.wrong {
+  border-color: var(--accent-red);
+  background: #fef2f2;
+  box-shadow: 0 3px 0 var(--accent-red);
+}
+
+body.fullscreen-zombie-game .word-spacer {
+  color: #18181b;
+  text-shadow:
+    -1.5px -1.5px 0 #ffffff,
+     1.5px -1.5px 0 #ffffff,
+    -1.5px  1.5px 0 #ffffff,
+     1.5px  1.5px 0 #ffffff;
+}
+
+body.fullscreen-zombie-game .typing-meta-bar {
+  justify-content: center;
+  padding: 0;
+}
+
+body.fullscreen-zombie-game .typing-progress {
+  font-size: 0.78rem;
+  font-weight: 900;
+  color: #18181b;
+  text-shadow:
+    -1.5px -1.5px 0 #ffffff,
+     1.5px -1.5px 0 #ffffff,
+    -1.5px  1.5px 0 #ffffff,
+     1.5px  1.5px 0 #ffffff,
+     0 2px 6px rgba(0, 0, 0, 0.18);
+}
+
+body.fullscreen-zombie-game .typing-shortcut-hint {
+  display: none;
+}
+
+body.fullscreen-zombie-game .choices-area {
+  max-width: 640px;
+}
+
+body.fullscreen-zombie-game .choice-card {
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 3px 0 var(--border-dark), 0 4px 12px rgba(0, 0, 0, 0.16);
+}
+
+body.fullscreen-zombie-game .choice-card.is-selected {
+  background: #eff6ff;
+  border-color: #2563eb;
+  box-shadow: 0 4px 0 #1d4ed8, 0 0 0 3px rgba(96, 165, 250, 0.55), 0 6px 14px rgba(0, 0, 0, 0.22);
+}
+
+body.fullscreen-zombie-game .mode4-shortcut-hint {
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.68);
+  border-color: rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(4px);
+}
+
+body.fullscreen-zombie-game .mode4-shortcut-hint.is-armed {
+  color: #fef08a;
+  background: rgba(30, 58, 138, 0.88);
+  border-color: rgba(147, 197, 253, 0.72);
+}
+
+body.fullscreen-zombie-game .tap-frenzy-banner {
+  position: relative;
+  inset: auto;
+  width: min(92%, 520px);
+  border-radius: 16px;
+  border: 2.5px solid var(--border-dark);
+  box-shadow: 0 5px 0 var(--border-dark), 0 8px 20px rgba(0, 0, 0, 0.24);
+  padding: 12px 20px;
+}
+
+/* Compact screens / short laptop windows */
+@media (max-height: 680px) {
+  body.fullscreen-zombie-game .practice-panel {
+    top: 46px;
+    height: calc(var(--above-road-limit, 40vh) - 48px);
+    gap: 4px;
+  }
+
+  body.fullscreen-zombie-game .question-text {
+    font-size: clamp(1.2rem, 2.4vw, 1.7rem);
+  }
+
+  body.fullscreen-zombie-game {
+    --slot-size: 38px;
+    --slot-height: 44px;
+  }
+
+  body.fullscreen-zombie-game .roller-viewport {
+    height: 54px;
+  }
+}
+
+@media (max-width: 640px) {
+  body.fullscreen-zombie-game .hud-left {
+    top: 8px;
+    left: 8px;
+    gap: 5px;
+  }
+
+  body.fullscreen-zombie-game .hud-right {
+    top: 8px;
+    right: 92px;
+    gap: 5px;
+  }
+
+  body.fullscreen-zombie-game .hud-timer {
+    display: none;
+  }
+
+  body.fullscreen-zombie-game .top-bar {
+    height: 46px;
+    padding: 6px 8px 0;
+  }
+
+  body.fullscreen-zombie-game .practice-panel {
+    top: 48px;
+    height: calc(var(--above-road-limit, 42vh) - 50px);
+    padding: 2px 6px;
+  }
+
+  body.fullscreen-zombie-game {
+    --slot-size: 36px;
+    --slot-height: 42px;
   }
 }

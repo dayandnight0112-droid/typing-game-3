@@ -363,8 +363,10 @@
             <div id="hud-freeze" class="hud-pill hud-buff-freeze hidden">冰冻 5.0s</div>
           </div>
 
-          <!-- Floating Top-Right HUD Pill -->
+          <!-- Floating Top-Right HUD Pills (Timer, Streak, Stars) -->
           <div class="hud-right">
+            <div id="hud-timer" class="hud-pill hud-timer">⏱ 00:00</div>
+            <div id="hud-streak" class="hud-pill hud-streak">🔥 0</div>
             <div class="hud-pill hud-stars">
               <span class="star-icon">★</span>
               <span id="hud-kills">0</span>
@@ -489,6 +491,9 @@
               <button class="select-choice-btn">4</button>
             </div>
           </div>
+          <div id="mode4-shortcut-hint" class="mode4-shortcut-hint hidden">
+            按 1–4 试听并选中 · 按 空格 / Enter 提交答案 · 按 Tab 重听题目
+          </div>
         </div>
 
         <!-- Interactive Spotlight Onboarding Tutorial Overlay ("外暗内亮") -->
@@ -497,7 +502,7 @@
           <div id="tutorial-spotlight" class="tutorial-spotlight"></div>
           <div id="tutorial-card" class="tutorial-card">
             <div class="tutorial-card-top">
-              <span id="tutorial-step-badge" class="tutorial-step-badge">新手教程 1 / 5</span>
+              <span id="tutorial-step-badge" class="tutorial-step-badge">新手教程 1 / 6</span>
               <button id="btn-tutorial-skip" class="tutorial-skip-btn" type="button">跳过教程</button>
             </div>
             <h3 id="tutorial-title" class="tutorial-title">守护你的生命值</h3>
@@ -619,6 +624,7 @@
   </div>
 
   <script src="data/malaysia_core.js"></script>
+  <script src="data/local_audio_index.js"></script>
   <script src="survivor-engine.js"></script>
   <script src="script.js"></script>
 </body>

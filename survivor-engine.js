@@ -165,43 +165,43 @@
       id: "highway",
       name: "阳光森林公路",
       src: "background/highway.jpg",
-      // Crop out lower lawn below bottom silver guardrail
-      cropTopNorm: 0.14,
+      // Full-screen proportions: generous bright sky/trees above road for transparent typing overlay
+      cropTopNorm: 0.03,
       roadTopNorm: 0.498,
       dashTopNorm: 0.580,
       dashBottomNorm: 0.602,
       roadBottomNorm: 0.696,
-      cropBottomNorm: 0.774,
-      targetRoadTop: 0.38,
-      targetRoadBottom: 0.91
+      cropBottomNorm: 0.815,
+      targetRoadTop: 0.47,
+      targetRoadBottom: 0.90
     },
     {
       id: "toytown",
       name: "玩具小镇街道",
       src: "background/toytown.jpg",
-      // Crop out bottom sidewalk & foreground roofs; keep green treetops + glowing shops + spacious road
-      cropTopNorm: 0.145,
+      // Full-screen proportions: sky + cozy shops above road, spacious road below
+      cropTopNorm: 0.04,
       roadTopNorm: 0.506,
       dashTopNorm: 0.573,
       dashBottomNorm: 0.592,
       roadBottomNorm: 0.692,
-      cropBottomNorm: 0.728,
-      targetRoadTop: 0.37,
-      targetRoadBottom: 0.93
+      cropBottomNorm: 0.775,
+      targetRoadTop: 0.47,
+      targetRoadBottom: 0.90
     },
     {
       id: "ocean_bridge",
       name: "碧海跨海高桥",
       src: "background/ocean_bridge.jpg",
-      // Crop out lower ocean/pillars below bottom guardrail; showcase sun + sky + flowing upper ocean + spacious bridge road
-      cropTopNorm: 0.135,
+      // Full-screen proportions: sunny sky + flowing upper ocean above bridge rail, wide bridge road below
+      cropTopNorm: 0.03,
       roadTopNorm: 0.508,
       dashTopNorm: 0.580,
       dashBottomNorm: 0.602,
       roadBottomNorm: 0.688,
-      cropBottomNorm: 0.768,
-      targetRoadTop: 0.39,
-      targetRoadBottom: 0.91,
+      cropBottomNorm: 0.805,
+      targetRoadTop: 0.47,
+      targetRoadBottom: 0.90,
       animatedOcean: true,
       ocean: {
         horizonNorm: 0.295,
@@ -212,29 +212,29 @@
       id: "dunes",
       name: "金色沙丘公路",
       src: "background/dunes.jpg",
-      // Crop out lower foreground dune expanse; leave a crisp golden sand shoulder at bottom
-      cropTopNorm: 0.11,
+      // Full-screen proportions: golden sky + dunes above road, sand shoulder at bottom
+      cropTopNorm: 0.02,
       roadTopNorm: 0.478,
       dashTopNorm: 0.531,
       dashBottomNorm: 0.549,
       roadBottomNorm: 0.622,
-      cropBottomNorm: 0.670,
-      targetRoadTop: 0.38,
-      targetRoadBottom: 0.92
+      cropBottomNorm: 0.725,
+      targetRoadTop: 0.47,
+      targetRoadBottom: 0.90
     },
     {
       id: "snowy",
       name: "雪松冬日公路",
       src: "background/snowy.jpg",
-      // Crop out lower foreground snowfield; keep the cute puffy snowbank rim along the bottom edge
-      cropTopNorm: 0.10,
+      // Full-screen proportions: snowy sky + pine forest above road, snowbank at bottom
+      cropTopNorm: 0.02,
       roadTopNorm: 0.480,
       dashTopNorm: 0.531,
       dashBottomNorm: 0.549,
       roadBottomNorm: 0.606,
-      cropBottomNorm: 0.666,
-      targetRoadTop: 0.38,
-      targetRoadBottom: 0.92
+      cropBottomNorm: 0.715,
+      targetRoadTop: 0.47,
+      targetRoadBottom: 0.90
     }
   ];
 
@@ -815,28 +815,159 @@
     ctx.restore();
   }
 
-  // Standalone Floating Supply Drop (soft colored glow aura, zero white boxes!)
-  function drawFloatingSupply(ctx, d, time, entityScale) {
-    const pulse = (1 + Math.sin(time * 9) * 0.06) * entityScale;
-    const auraColor =
-      d.kind === "heal"
-        ? "rgba(244, 63, 94, 0.28)"
-        : d.kind === "shotgun"
-        ? "rgba(250, 204, 21, 0.32)"
-        : d.kind === "freeze"
-        ? "rgba(34, 211, 238, 0.32)"
-        : "rgba(250, 204, 21, 0.32)";
+  const SUPPLY_SHOWCASE_META = {
+    heal: { label: "生命回复 +1", accent: "#fb7185" },
+    shotgun: { label: "散弹枪 · 10秒", accent: "#facc15" },
+    freeze: { label: "冰冻炸弹", accent: "#38bdf8" },
+    missile: { label: "空袭导弹", accent: "#fb923c" }
+  };
+
+  // Clockwise rotating alternating yellow & white sunburst rays behind revealed items
+  function drawSunburstRays(ctx, x, y, outerR, rotation, alpha) {
+    if (alpha <= 0.01 || outerR <= 2) return;
+    const rayCount = 16; // 8 yellow + 8 white alternating beams
+    const sliceAngle = (Math.PI * 2) / rayCount;
 
     ctx.save();
-    ctx.fillStyle = auraColor;
+    ctx.translate(x, y);
+    ctx.rotate(rotation); // Positive angle rotates clockwise in Canvas 2D
+    ctx.globalAlpha = alpha;
+
+    const yellowGrad = ctx.createRadialGradient(0, 0, outerR * 0.06, 0, 0, outerR);
+    yellowGrad.addColorStop(0, "rgba(254, 240, 138, 0.98)");
+    yellowGrad.addColorStop(0.54, "rgba(250, 204, 21, 0.84)");
+    yellowGrad.addColorStop(0.86, "rgba(250, 204, 21, 0.28)");
+    yellowGrad.addColorStop(1, "rgba(250, 204, 21, 0)");
+
+    const whiteGrad = ctx.createRadialGradient(0, 0, outerR * 0.06, 0, 0, outerR);
+    whiteGrad.addColorStop(0, "rgba(255, 255, 255, 0.98)");
+    whiteGrad.addColorStop(0.54, "rgba(255, 255, 255, 0.78)");
+    whiteGrad.addColorStop(0.86, "rgba(255, 255, 255, 0.22)");
+    whiteGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+
+    for (let i = 0; i < rayCount; i++) {
+      const startA = i * sliceAngle;
+      const endA = startA + sliceAngle;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, outerR, startA, endA);
+      ctx.closePath();
+      ctx.fillStyle = i % 2 === 0 ? yellowGrad : whiteGrad;
+      ctx.fill();
+    }
+
+    // Soft bright center glow so the item silhouette pops sharply over the rays
+    const coreGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, outerR * 0.46);
+    coreGrad.addColorStop(0, "rgba(255, 255, 255, 0.96)");
+    coreGrad.addColorStop(0.55, "rgba(254, 240, 138, 0.58)");
+    coreGrad.addColorStop(1, "rgba(250, 204, 21, 0)");
+    ctx.fillStyle = coreGrad;
     ctx.beginPath();
-    ctx.arc(d.x, d.y, 22 * pulse, 0, Math.PI * 2);
+    ctx.arc(0, 0, outerR * 0.46, 0, Math.PI * 2);
     ctx.fill();
 
-    if (d.kind === "heal") drawHeartPickupSprite(ctx, d.x, d.y, 0.9 * pulse);
-    else if (d.kind === "shotgun") drawShotgunWeapon(ctx, d.x - 4, d.y + 2, 0.8 * pulse, -0.22);
-    else if (d.kind === "freeze") drawFreezeBombSprite(ctx, d.x, d.y + 3, 0.82 * pulse);
-    else if (d.kind === "missile") drawHazardBombSprite(ctx, d.x, d.y, 0.76 * pulse, 0.38);
+    ctx.restore();
+  }
+
+  function drawFourPointSparkle(ctx, x, y, r, color, alpha = 1) {
+    if (alpha <= 0.01 || r <= 0.5) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, -r);
+    ctx.quadraticCurveTo(0, 0, r, 0);
+    ctx.quadraticCurveTo(0, 0, 0, r);
+    ctx.quadraticCurveTo(0, 0, -r, 0);
+    ctx.quadraticCurveTo(0, 0, 0, -r);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Standalone Floating Supply Drop with Sunburst Showcase -> Flight to Hero
+  function drawFloatingSupply(ctx, d, time, entityScale) {
+    const itemScale = (typeof d.scale === "number" ? d.scale : 1) * entityScale;
+    const rayAlpha = typeof d.rayAlpha === "number" ? d.rayAlpha : 0;
+    const rayRadiusScale = typeof d.rayRadiusScale === "number" ? d.rayRadiusScale : 1;
+    const rayAngle = typeof d.rayAngle === "number" ? d.rayAngle : time * 1.25;
+    const meta = SUPPLY_SHOWCASE_META[d.kind] || SUPPLY_SHOWCASE_META.shotgun;
+
+    ctx.save();
+
+    // 1. Clockwise yellow & white sunburst rays behind the item during pop & showcase
+    if (rayAlpha > 0.01) {
+      const outerR = 66 * entityScale * rayRadiusScale;
+      drawSunburstRays(ctx, d.x, d.y, outerR, rayAngle, rayAlpha);
+
+      // Subtle orbiting sparkles during showcase
+      for (let i = 0; i < 4; i++) {
+        const ang = rayAngle * 0.7 + (Math.PI * 2 * i) / 4;
+        const dist = (32 + Math.sin(time * 7 + i * 1.7) * 6) * entityScale * rayRadiusScale;
+        const twinkle = 0.45 + 0.55 * Math.abs(Math.sin(time * 8 + i * 2.1));
+        drawFourPointSparkle(
+          ctx,
+          d.x + Math.cos(ang) * dist,
+          d.y + Math.sin(ang) * dist,
+          (i % 2 === 0 ? 6.5 : 5) * entityScale * twinkle,
+          i % 2 === 0 ? "#ffffff" : "#fde047",
+          rayAlpha * twinkle
+        );
+      }
+    } else {
+      // Soft trailing aura while flying to hero
+      const auraColor =
+        d.kind === "heal"
+          ? "rgba(244, 63, 94, 0.3)"
+          : d.kind === "shotgun"
+          ? "rgba(250, 204, 21, 0.34)"
+          : d.kind === "freeze"
+          ? "rgba(34, 211, 238, 0.34)"
+          : "rgba(251, 146, 60, 0.34)";
+      ctx.fillStyle = auraColor;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, 22 * itemScale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2. Item sprite on top of the sunburst
+    if (d.kind === "heal") drawHeartPickupSprite(ctx, d.x, d.y, 0.92 * itemScale);
+    else if (d.kind === "shotgun") drawShotgunWeapon(ctx, d.x - 4 * itemScale, d.y + 2 * itemScale, 0.82 * itemScale, -0.2);
+    else if (d.kind === "freeze") drawFreezeBombSprite(ctx, d.x, d.y + 3 * itemScale, 0.84 * itemScale);
+    else if (d.kind === "missile") drawHazardBombSprite(ctx, d.x, d.y, 0.78 * itemScale, 0.38);
+
+    // 3. Item name callout badge below the item during showcase
+    if (rayAlpha > 0.15) {
+      const labelAlpha = Math.min(1, rayAlpha * 1.15);
+      const fontSize = Math.max(12, Math.round(13.5 * entityScale));
+      const labelText = `获得 ${meta.label}!`;
+      ctx.save();
+      ctx.globalAlpha = labelAlpha;
+      ctx.font = `900 ${fontSize}px sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const textW = ctx.measureText(labelText).width;
+      const pillW = textW + 22 * entityScale;
+      const pillH = Math.max(22, 24 * entityScale);
+      const pillX = d.x - pillW / 2;
+      const pillY = d.y + 34 * entityScale;
+
+      ctx.fillStyle = "rgba(17, 24, 39, 0.88)";
+      ctx.strokeStyle = meta.accent;
+      ctx.lineWidth = 2.2;
+      roundRectPath(ctx, pillX, pillY, pillW, pillH, pillH / 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#111111";
+      ctx.fillStyle = "#fef9c3";
+      ctx.strokeText(labelText, d.x, pillY + pillH / 2 + 0.5);
+      ctx.fillText(labelText, d.x, pillY + pillH / 2 + 0.5);
+      ctx.restore();
+    }
+
     ctx.restore();
   }
 
@@ -2576,6 +2707,7 @@
     bomberShadow: null,
     airstrikeBombs: [],
     explosions: [],
+    explosionFlash: 0,
     snowflakes: [],
 
     // Entities
@@ -2602,8 +2734,11 @@
       onBossDefeat: null,
       onDamage: null,
       onKill: null,
+      onSupplyReveal: null,
       onSupplyPickup: null,
+      onBomberFlyby: null,
       onAirstrikeExplosion: null,
+      onLayoutUpdate: null,
       onGameOver: null
     },
 
@@ -2632,8 +2767,15 @@
       this.canvas.width = Math.floor(this.W * this.dpr);
       this.canvas.height = Math.floor(this.H * this.dpr);
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this.emitLayoutMetrics();
       if ((this.paused || this.gameOver) && !this.rafId) {
         this.render();
+      }
+    },
+
+    emitLayoutMetrics() {
+      if (typeof this.callbacks.onLayoutUpdate === "function" && this.W > 10 && this.H > 10) {
+        this.callbacks.onLayoutUpdate(this.getLayoutMetrics());
       }
     },
 
@@ -2668,18 +2810,23 @@
       const W = this.W;
       const H = this.H;
       const bg = this.getActiveBattleBg();
-      const topRatio = bg && typeof bg.targetRoadTop === "number" ? bg.targetRoadTop : 0.37;
-      const botRatio = bg && typeof bg.targetRoadBottom === "number" ? bg.targetRoadBottom : 0.92;
-      const roadTop = Math.round(H * topRatio);
-      const roadBottom = Math.round(H * botRatio);
-      const roadHeight = Math.max(96, roadBottom - roadTop);
+      const topRatio = bg && typeof bg.targetRoadTop === "number" ? bg.targetRoadTop : 0.47;
+      const botRatio = bg && typeof bg.targetRoadBottom === "number" ? bg.targetRoadBottom : 0.90;
+      // Guarantee generous headroom above the road on every laptop/monitor height so floating typing never touches the road
+      const rawRoadTop = Math.round(H * topRatio);
+      const minTypingHeadroom = Math.min(Math.round(H * 0.54), 210);
+      const roadTop = Math.max(rawRoadTop, minTypingHeadroom);
+      const roadBottom = Math.max(roadTop + 110, Math.round(H * botRatio));
+      const roadHeight = Math.max(110, roadBottom - roadTop);
+      // Safe upper boundary stays cleanly above both the asphalt road AND the upper silver guardrail
+      const safeTypingBottom = Math.round(roadTop * 0.87);
       const topLawnH = Math.max(10, roadTop - 10);
       const curbH = 10;
       const bottomMarginH = Math.max(10, H - roadBottom);
-      const defenseX = Math.max(86, Math.min(148, W * 0.165));
-      const heroX = Math.max(46, defenseX - 42);
+      const entityScale = Math.max(0.76, Math.min(1.42, roadHeight / 230));
+      const defenseX = Math.max(96, Math.min(220, W * 0.155));
+      const heroX = Math.max(50, defenseX - Math.round(52 * entityScale));
       const heroY = Math.round(roadTop + roadHeight * 0.50);
-      const entityScale = Math.max(0.7, Math.min(1.12, H / 320));
       return {
         W,
         H,
@@ -2689,6 +2836,7 @@
         roadTop,
         roadBottom,
         roadHeight,
+        safeTypingBottom,
         defenseX,
         heroX,
         heroY,
@@ -2828,6 +2976,7 @@
       this.bomberShadow = null;
       this.airstrikeBombs = [];
       this.explosions = [];
+      this.explosionFlash = 0;
       this.snowflakes = [];
       this.waveBannerTimer = 0;
       this.waveBannerText = "";
@@ -2866,6 +3015,7 @@
       const initialBg = this.getActiveBattleBg();
       if (initialBg) getBattleBgEntry(initialBg);
       preloadBattleBgForStage(this.stage);
+      this.emitLayoutMetrics();
 
       this.emitHud();
       this.lastTs = performance.now();
@@ -3711,14 +3861,41 @@
     },
 
     spawnSupplyDrop(kind, x, y) {
+      const m = this.getLayoutMetrics();
+      const activeShowcases = this.supplyDrops.filter((item) => item.phase !== "fly").length;
+      const offsetX =
+        activeShowcases === 0
+          ? 0
+          : activeShowcases % 2 === 1
+          ? 92 * m.entityScale
+          : -92 * m.entityScale;
+      const showcaseX = Math.max(
+        m.defenseX + 80 * m.entityScale,
+        Math.min(m.W - 80 * m.entityScale, m.W * 0.52 + offsetX)
+      );
+      const showcaseY = m.roadTop + m.roadHeight * 0.43;
+
       this.supplyDrops.push({
         kind,
+        phase: "pop", // "pop" -> "showcase" (rotating sunburst) -> "fly" (zoom to hero)
+        startX: x,
+        startY: y,
+        showcaseX,
+        showcaseY,
         x,
         y,
-        vx: (Math.random() - 0.5) * 45,
-        vy: -95,
-        age: 0
+        age: 0,
+        phaseTime: 0,
+        rayAngle: 0,
+        scale: 0.45,
+        rayAlpha: 0,
+        rayRadiusScale: 0.25,
+        trailAcc: 0
       });
+
+      if (typeof this.callbacks.onSupplyReveal === "function") {
+        this.callbacks.onSupplyReveal(kind);
+      }
     },
 
     // Helper for QA/testing deterministic supply triggers
@@ -3759,7 +3936,6 @@
         }
       } else if (kind === "shotgun") {
         this.shotgunTimer = this.SHOTGUN_DURATION;
-        this.shakeTime = Math.max(this.shakeTime, 0.16);
         this.shockwaves.push({
           x: m.heroX,
           y: m.heroY,
@@ -3793,7 +3969,6 @@
         this.freezeTimer = this.FREEZE_DURATION;
         this.rushTimer = 0;
         this.freezeWaveR = 16;
-        this.shakeTime = Math.max(this.shakeTime, 0.2);
         this.snowflakes = [];
         for (let i = 0; i < 24; i++) {
           this.snowflakes.push({
@@ -3815,16 +3990,18 @@
         });
       } else if (kind === "missile") {
         this.bomberShadow = {
-          x: -140,
+          x: -240,
           y: m.roadTop + m.roadHeight * 0.5,
-          dropped: false
+          dropped: false,
+          flybyTriggered: false,
+          elapsed: 0
         };
         this.floatingTexts.push({
           x: m.W * 0.52,
           y: m.roadTop + 40,
-          text: "☢️ 空袭导弹来袭!",
+          text: "✈️ 空袭支援来袭!",
           color: "#facc15",
-          life: 1.25
+          life: 1.35
         });
       }
 
@@ -3926,6 +4103,7 @@
       if (this.heroHitFlash > 0) this.heroHitFlash = Math.max(0, this.heroHitFlash - dt);
       if (this.healGlow > 0) this.healGlow = Math.max(0, this.healGlow - dt);
       if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+      if (this.explosionFlash > 0) this.explosionFlash = Math.max(0, this.explosionFlash - dt);
       if (this.waveBannerTimer > 0) this.waveBannerTimer = Math.max(0, this.waveBannerTimer - dt);
 
       let buffHudDirty = false;
@@ -4096,7 +4274,7 @@
               this.spawnNextStageEnemy();
               this.spawnCooldown = spawnInterval;
             }
-          } else if (this.zombies.length === 0) {
+          } else if (this.zombies.length === 0 && this.supplyDrops.length === 0) {
             // Stage completely cleared! Brief 0.28s KO pop, then immediately show the next Stage Intro Banner
             this.stageClearTimer = 0.28;
             this.waveBannerIsBoss = false;
@@ -4186,33 +4364,95 @@
         }
       }
 
-      // Update Floating Supply Drops (bounce out & fly to Hero)
+      // Update Floating Supply Drops:
+      // Phase 1 (pop): arc into center showcase & expand yellow-white sunburst rays
+      // Phase 2 (showcase): hold prominently with clockwise rotating sunburst so player clearly sees the item
+      // Phase 3 (fly): fade rays out and zip swiftly into the Hero with sparkle trail
+      const POP_DURATION = 0.26;
+      const SHOWCASE_DURATION = 0.92;
       for (let i = this.supplyDrops.length - 1; i >= 0; i--) {
         const d = this.supplyDrops[i];
         d.age += dt;
-        if (d.age < 0.36) {
-          d.x += d.vx * dt;
-          d.y += d.vy * dt;
-          d.vy += 320 * dt;
+        d.phaseTime += dt;
+
+        if (d.phase === "pop") {
+          const t = Math.min(1, d.phaseTime / POP_DURATION);
+          const easeOut = 1 - Math.pow(1 - t, 3);
+          const c1 = 1.70158;
+          const c3 = c1 + 1;
+          const easeBack = 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+
+          d.x = d.startX + (d.showcaseX - d.startX) * easeOut;
+          d.y = d.startY + (d.showcaseY - d.startY) * easeOut - Math.sin(t * Math.PI) * 26 * m.entityScale;
+          d.scale = 0.45 + (1.52 - 0.45) * Math.max(0, easeBack);
+          d.rayAlpha = Math.min(1, t * 1.45);
+          d.rayRadiusScale = 0.28 + 0.72 * easeOut;
+          d.rayAngle += dt * 1.2; // Clockwise rotation
+
+          if (d.phaseTime >= POP_DURATION) {
+            d.phase = "showcase";
+            d.phaseTime = 0;
+          }
+        } else if (d.phase === "showcase") {
+          d.x = d.showcaseX;
+          d.y = d.showcaseY + Math.sin(d.phaseTime * 7.5) * 3.8 * m.entityScale;
+          d.scale = 1.52 + Math.sin(d.phaseTime * 8.5) * 0.06;
+          d.rayAlpha = 1;
+          d.rayRadiusScale = 1 + Math.sin(d.phaseTime * 6) * 0.05;
+          d.rayAngle += dt * 1.35; // Smooth clockwise spin
+
+          if (d.phaseTime >= SHOWCASE_DURATION) {
+            d.phase = "fly";
+            d.phaseTime = 0;
+          }
         } else {
+          // Fly smoothly from showcase position to Hero
+          d.rayAngle += dt * 2.2;
+          d.rayAlpha = Math.max(0, 1 - d.phaseTime / 0.16);
+          d.rayRadiusScale = Math.max(0.25, 1 - d.phaseTime / 0.18);
+          d.scale = Math.max(0.92, 1.52 - d.phaseTime * 2.6);
+
           const dx = m.heroX - d.x;
           const dy = m.heroY - d.y;
           const dist = Math.hypot(dx, dy);
-          if (dist < 24) {
+          if (dist < 26) {
             this.applySupplyPickup(d.kind);
             this.supplyDrops.splice(i, 1);
           } else {
-            const pull = Math.max(540, m.W * 0.95);
+            const pull = Math.max(580, m.W * 1.05) * (0.78 + Math.min(0.85, d.phaseTime * 3.2));
             d.x += (dx / dist) * pull * dt;
             d.y += (dy / dist) * pull * dt;
+
+            // Golden & white sparkle trail while flying to Hero
+            d.trailAcc = (d.trailAcc || 0) + dt;
+            if (d.trailAcc >= 0.028) {
+              d.trailAcc = 0;
+              this.particles.push({
+                x: d.x + (Math.random() - 0.5) * 8,
+                y: d.y + (Math.random() - 0.5) * 8,
+                vx: (Math.random() - 0.5) * 30,
+                vy: (Math.random() - 0.5) * 30 - 10,
+                r: 2.5 + Math.random() * 2.5,
+                color: Math.random() < 0.5 ? "#fde047" : "#ffffff",
+                life: 0.28
+              });
+            }
           }
         }
       }
 
-      // Update Sleek Bomber Ground Shadow + Dropping Hazard Bombs
+      // Update Sleek Bomber Ground Shadow + Flyby SFX before Dropping Hazard Bombs
       if (this.bomberShadow) {
-        this.bomberShadow.x += Math.max(520, m.W * 0.78) * dt;
-        if (!this.bomberShadow.dropped && this.bomberShadow.x > m.W * 0.24) {
+        this.bomberShadow.elapsed = (this.bomberShadow.elapsed || 0) + dt;
+        // Play roaring plane flyby right after item-collect chime & clearly before bombs drop
+        if (!this.bomberShadow.flybyTriggered && this.bomberShadow.elapsed >= 0.14) {
+          this.bomberShadow.flybyTriggered = true;
+          if (typeof this.callbacks.onBomberFlyby === "function") {
+            this.callbacks.onBomberFlyby();
+          }
+        }
+        this.bomberShadow.x += Math.max(460, m.W * 0.68) * dt;
+        if (!this.bomberShadow.dropped && this.bomberShadow.x > m.W * 0.30) {
           this.bomberShadow.dropped = true;
           const onScreenZombies = this.zombies.filter((z) => z.x <= m.W + 30);
           let droppedAny = false;
@@ -4220,44 +4460,44 @@
             droppedAny = true;
             onScreenZombies.forEach((z, idx) => {
               this.airstrikeBombs.push({
-                x: z.x - 90,
+                x: z.x - 95,
                 y: -36 - idx * 28,
                 tx: z.x,
                 ty: z.y,
                 targetId: z.id,
                 targetBoss: false,
-                speed: 540
+                speed: 560
               });
             });
           }
           if (this.boss && !this.boss.defeated) {
             droppedAny = true;
             this.airstrikeBombs.push({
-              x: this.boss.x - 110,
+              x: this.boss.x - 115,
               y: -40,
               tx: this.boss.x - 18 * m.entityScale,
               ty: this.boss.y,
               targetId: null,
               targetBoss: true,
-              speed: 540
+              speed: 560
             });
           }
           if (!droppedAny) {
             // Scenic bombs if road happens to be empty at drop instant
             [0.45, 0.72].forEach((ratio, idx) => {
               this.airstrikeBombs.push({
-                x: m.W * ratio - 80,
+                x: m.W * ratio - 85,
                 y: -36 - idx * 32,
                 tx: m.W * ratio,
                 ty: m.roadTop + m.roadHeight * (idx === 0 ? 0.4 : 0.65),
                 targetId: null,
                 targetBoss: false,
-                speed: 540
+                speed: 560
               });
             });
           }
         }
-        if (this.bomberShadow.x > m.W + 180) {
+        if (this.bomberShadow.x > m.W + 220) {
           this.bomberShadow = null;
         }
       }
@@ -4275,9 +4515,49 @@
         const dx = bomb.tx - bomb.x;
         const dy = bomb.ty - bomb.y;
         const dist = Math.hypot(dx, dy);
-        if (dist < 24) {
-          this.explosions.push({ x: bomb.tx, y: bomb.ty, r: 14, life: 0.48 });
-          this.shakeTime = Math.max(this.shakeTime, 0.3);
+        if (dist < 26) {
+          // Big dramatic multi-layered cartoon explosion + shockwave + fiery debris burst
+          const baseScale = Math.max(0.85, m.entityScale);
+          this.explosions.push({
+            x: bomb.tx,
+            y: bomb.ty,
+            r: 26 * baseScale,
+            maxR: 132 * baseScale,
+            life: 0.72,
+            maxLife: 0.72,
+            seed: Math.random() * Math.PI * 2
+          });
+          this.shockwaves.push({
+            x: bomb.tx,
+            y: bomb.ty,
+            r: 18 * baseScale,
+            maxR: 168 * baseScale,
+            life: 0.42,
+            fullCircle: true,
+            color: "#fb923c"
+          });
+          for (let p = 0; p < 18; p++) {
+            const ang = (Math.PI * 2 * p) / 18 + (Math.random() - 0.5) * 0.25;
+            const spd = (95 + Math.random() * 195) * baseScale;
+            this.particles.push({
+              x: bomb.tx + (Math.random() - 0.5) * 18,
+              y: bomb.ty + (Math.random() - 0.5) * 18,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd - 35,
+              r: (4 + Math.random() * 5.5) * baseScale,
+              color:
+                p % 4 === 0
+                  ? "#ef4444"
+                  : p % 4 === 1
+                  ? "#f97316"
+                  : p % 4 === 2
+                  ? "#fde047"
+                  : "#475569",
+              life: 0.44 + Math.random() * 0.22
+            });
+          }
+          this.explosionFlash = Math.max(this.explosionFlash, 0.22);
+          this.shakeTime = Math.max(this.shakeTime, 0.38);
           if (typeof this.callbacks.onAirstrikeExplosion === "function") {
             this.callbacks.onAirstrikeExplosion();
           }
@@ -4299,11 +4579,17 @@
         }
       }
 
-      // Update Cartoon Explosions
+      // Update Big Cartoon Explosions (rapid initial blast burst -> lingering billowing fireball)
       for (let i = this.explosions.length - 1; i >= 0; i--) {
-        this.explosions[i].r += 145 * dt;
-        this.explosions[i].life -= dt;
-        if (this.explosions[i].life <= 0) this.explosions.splice(i, 1);
+        const ex = this.explosions[i];
+        ex.life -= dt;
+        const maxLife = ex.maxLife || 0.72;
+        const progress = Math.max(0, Math.min(1, 1 - ex.life / maxLife));
+        const easeOut = 1 - Math.pow(1 - progress, 3.2);
+        const startR = 26 * Math.max(0.85, m.entityScale);
+        const targetR = ex.maxR || 132 * Math.max(0.85, m.entityScale);
+        ex.r = startR + (targetR - startR) * easeOut;
+        if (ex.life <= 0) this.explosions.splice(i, 1);
       }
 
       // Update Snowflakes while frozen
@@ -4925,9 +5211,6 @@
         ctx.restore();
       });
 
-      // Standalone Floating Supply Drops (zero white boxes!)
-      this.supplyDrops.forEach((d) => drawFloatingSupply(ctx, d, this.time, m.entityScale));
-
       // Tap Frenzy rapid-fire tracer beams
       this.tapTracers.forEach((tr) => {
         ctx.save();
@@ -4967,27 +5250,87 @@
         drawHazardBombSprite(ctx, bomb.x, bomb.y, 0.82 * m.entityScale, ang);
       });
 
-      // Multi-Layer Cartoon Fireball Explosions
+      // Big Multi-Layer Comic Fireball Explosions (blast glow + billowing smoke + jagged flame burst + hot core)
       this.explosions.forEach((ex) => {
+        const maxLife = ex.maxLife || 0.72;
+        const lifeRatio = Math.max(0, Math.min(1, ex.life / maxLife));
+        const progress = 1 - lifeRatio;
+        const fadeAlpha = lifeRatio < 0.38 ? lifeRatio / 0.38 : 1;
+        const seed = ex.seed || 0;
+
         ctx.save();
-        ctx.globalAlpha = Math.max(0, ex.life / 0.48);
-        ctx.fillStyle = "#f97316";
-        ctx.strokeStyle = "#111111";
-        ctx.lineWidth = 3;
+        ctx.translate(ex.x, ex.y);
+        ctx.globalAlpha = fadeAlpha;
+
+        // 1. Radiant warm outer blast glow
+        const blastGlow = ctx.createRadialGradient(0, 0, ex.r * 0.25, 0, 0, ex.r * 1.42);
+        blastGlow.addColorStop(0, "rgba(254, 240, 138, 0.52)");
+        blastGlow.addColorStop(0.55, "rgba(249, 115, 22, 0.36)");
+        blastGlow.addColorStop(1, "rgba(239, 68, 68, 0)");
+        ctx.fillStyle = blastGlow;
         ctx.beginPath();
-        ctx.arc(ex.x, ex.y, ex.r, 0, Math.PI * 2);
+        ctx.arc(0, 0, ex.r * 1.42, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 2. Billowing outer smoke puffs (grow prominent in the second half of the blast)
+        const puffCount = 7;
+        for (let i = 0; i < puffCount; i++) {
+          const ang = seed + (Math.PI * 2 * i) / puffCount;
+          const dist = ex.r * (0.64 + progress * 0.26);
+          const puffR = ex.r * (0.34 + (i % 2) * 0.08);
+          ctx.fillStyle = i % 2 === 0 ? "#334155" : "#475569";
+          ctx.strokeStyle = "#111111";
+          ctx.lineWidth = 2.8;
+          ctx.beginPath();
+          ctx.arc(Math.cos(ang) * dist, Math.sin(ang) * dist, puffR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // 3. Jagged crimson-orange comic explosion starburst spikes
+        const spikeCount = 10;
+        ctx.beginPath();
+        for (let i = 0; i < spikeCount * 2; i++) {
+          const ang = seed * 0.7 + (Math.PI * i) / spikeCount;
+          const rad = i % 2 === 0 ? ex.r * 1.06 : ex.r * 0.68;
+          const px = Math.cos(ang) * rad;
+          const py = Math.sin(ang) * rad;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = "#ea580c";
+        ctx.strokeStyle = "#111111";
+        ctx.lineWidth = 3.2;
         ctx.fill();
         ctx.stroke();
+
+        // 4. Main bright orange fireball + golden-yellow inner fire + blinding white-hot flash core
+        ctx.fillStyle = "#f97316";
+        ctx.beginPath();
+        ctx.arc(0, 0, ex.r * 0.78, 0, Math.PI * 2);
+        ctx.fill();
+
         ctx.fillStyle = "#facc15";
         ctx.beginPath();
-        ctx.arc(ex.x, ex.y, ex.r * 0.65, 0, Math.PI * 2);
+        ctx.arc(0, 0, ex.r * 0.56, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "#fef9c3";
+
+        ctx.fillStyle = progress < 0.28 ? "#ffffff" : "#fef9c3";
         ctx.beginPath();
-        ctx.arc(ex.x, ex.y, ex.r * 0.34, 0, Math.PI * 2);
+        ctx.arc(0, 0, ex.r * (progress < 0.28 ? 0.42 : 0.3), 0, Math.PI * 2);
         ctx.fill();
+
         ctx.restore();
       });
+
+      // Brief warm impact flash across the battlefield on bomb detonation
+      if (this.explosionFlash > 0) {
+        ctx.save();
+        ctx.fillStyle = `rgba(255, 237, 213, ${Math.min(0.28, (this.explosionFlash / 0.22) * 0.26)})`;
+        ctx.fillRect(0, 0, m.W, m.H);
+        ctx.restore();
+      }
 
       // Particles
       this.particles.forEach((p) => {
@@ -5002,6 +5345,9 @@
         ctx.stroke();
         ctx.restore();
       });
+
+      // Standalone Floating Supply Drops & Sunburst Reveal Showcase (rendered prominently above battlefield FX)
+      this.supplyDrops.forEach((d) => drawFloatingSupply(ctx, d, this.time, m.entityScale));
 
       // Floating Comic Texts
       this.floatingTexts.forEach((ft) => {
