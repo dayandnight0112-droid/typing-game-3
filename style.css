@@ -3436,6 +3436,42 @@ body.theme-original .timer-chip.is-urgent {
   color: #15803d;
 }
 
+/* Minimalist (Original) Mode Clean Tutorial Styling */
+body.theme-original .tutorial-spotlight {
+  border-color: #18181b;
+  box-shadow:
+    0 0 0 9999px rgba(24, 24, 27, 0.52),
+    0 0 0 5px rgba(24, 24, 27, 0.16);
+  animation: none;
+}
+
+body.theme-original .tutorial-card {
+  background: #ffffff;
+  border: 1.5px solid #18181b;
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.16);
+}
+
+body.theme-original .tutorial-step-badge {
+  background: #18181b;
+  color: #ffffff;
+}
+
+body.theme-original .tutorial-desc strong {
+  color: #18181b;
+}
+
+body.theme-original .tutorial-live-badge {
+  background: #f4f4f5;
+  border: 1.5px solid #d4d4d8;
+  color: #18181b;
+}
+
+body.theme-original .tutorial-live-badge.is-done {
+  background: #f0fdf4;
+  border-color: #16a34a;
+  color: #15803d;
+}
+
 /* =========================================================
    DIFFICULTY ZOMBIE ICONS, ACCORDION BEST KILLS & SELECTOR
    ========================================================= */

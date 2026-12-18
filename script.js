@@ -33,12 +33,19 @@ const STARTER_SHORT_WORDS = [
 ];
 
 const TUTORIAL_WORD = { zh: "猫", en: "cat" };
-const TUTORIAL_STORAGE_KEY = "word_survivor_tutorial_v3_modes";
+const TUTORIAL_STORAGE_KEY = "word_survivor_tutorial_v4_modes";
 const TUTORIAL_STEP_FLOW = {
   1: ["hp", "zombie", "audio", "rush", "skip", "practice"],
   2: ["hp", "zombie", "mode2_intro", "rush", "skip", "practice"],
   3: ["hp", "zombie", "audio", "rush", "skip", "practice"],
   4: ["hp", "zombie", "audio", "rush", "skip", "practice"]
+};
+// Dedicated zero-zombie onboarding tutorial flows for Minimalist (Original) Mode
+const ORIGINAL_TUTORIAL_STEP_FLOW = {
+  1: ["orig_timer", "audio", "skip", "practice"],
+  2: ["orig_timer", "mode2_intro", "skip", "practice"],
+  3: ["orig_timer", "audio", "skip", "practice"],
+  4: ["orig_timer", "audio", "skip", "practice"]
 };
 const ORIGINAL_COUNTDOWN_MS = 5 * 60 * 1000; // 5-minute countdown for Original Mode
 const CHARACTER_STORAGE_KEY = "word_survivor_character_v1";
@@ -678,15 +685,28 @@ function getCompletedTutorialMap() {
   }
 }
 
-function hasCompletedTutorial(mode = state.currentMode) {
-  const key = String(mode || 1);
+function hasCompletedTutorial(mode = state.currentMode, visualMode = state.visualMode) {
+  const vm = visualMode === "original" ? "original" : "game";
+  const key = `${vm}_${mode || 1}`;
   return Boolean(getCompletedTutorialMap()[key]);
 }
 
-function markTutorialCompleted(mode = state.currentMode) {
+function markTutorialCompleted(mode = state.currentMode, visualMode = state.visualMode) {
   try {
+    const vm = visualMode === "original" ? "original" : "game";
     const map = getCompletedTutorialMap();
-    map[String(mode || 1)] = true;
+    map[`${vm}_${mode || 1}`] = true;
+    localStorage.setItem(TUTORIAL_STORAGE_KEY, JSON.stringify(map));
+  } catch (_) {}
+}
+
+function resetTutorialsForVisualMode(visualMode = state.visualMode) {
+  try {
+    const vm = visualMode === "original" ? "original" : "game";
+    const map = getCompletedTutorialMap();
+    Object.keys(map).forEach((k) => {
+      if (k.startsWith(`${vm}_`)) delete map[k];
+    });
     localStorage.setItem(TUTORIAL_STORAGE_KEY, JSON.stringify(map));
   } catch (_) {}
 }
@@ -3483,8 +3503,9 @@ window.SurvivorEngine.init(survivorCanvas, {
 // =========================================================================
 // Interactive Spotlight Onboarding Tutorial ("外暗内亮" + Per-Mode Guidance)
 // =========================================================================
-function getTutorialStepsForMode(mode = state.currentMode) {
-  return TUTORIAL_STEP_FLOW[mode] || TUTORIAL_STEP_FLOW[1];
+function getTutorialStepsForMode(mode = state.currentMode, visualMode = state.visualMode) {
+  const table = visualMode === "original" ? ORIGINAL_TUTORIAL_STEP_FLOW : TUTORIAL_STEP_FLOW;
+  return table[mode] || table[1];
 }
 
 function getCurrentTutorialStepId() {
@@ -4044,7 +4065,12 @@ function runStartCountdown(onComplete, options = {}) {
     showCountdownStep("3", "准备开始", false);
     countdownTimers.push(setTimeout(() => showCountdownStep("2", "集中注意力", false), 620));
     countdownTimers.push(setTimeout(() => showCountdownStep("1", "即将开始", false), 1240));
-    countdownTimers.push(setTimeout(() => showCountdownStep("GO!", "开始作战!", true), 1860));
+    countdownTimers.push(
+      setTimeout(
+        () => showCountdownStep("GO!", state.visualMode === "original" ? "开始练习!" : "开始作战!", true),
+        1860
+      )
+    );
     countdownTimers.push(
       setTimeout(() => {
         cancelCountdown();
@@ -4076,13 +4102,29 @@ function runStartCountdown(onComplete, options = {}) {
 }
 
 function endTutorial(completed = true) {
+  const isOriginal = state.visualMode === "original";
   state.tutorialActive = false;
   state.tutorialAudioTested = false;
   state.tutorialRushTriggered = false;
   tutorialOverlay.classList.add("hidden");
   tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
   clearTutorialVisualHighlights();
-  markTutorialCompleted(state.currentMode);
+  markTutorialCompleted(state.currentMode, state.visualMode);
+
+  if (isOriginal) {
+    window.SurvivorEngine.stop();
+    if (!completed) {
+      loadQuestion(null, { silent: true });
+    }
+    runStartCountdown(() => {
+      if (completed) {
+        advanceToNextQuestion();
+      } else {
+        replayCurrentQuestionAudio();
+      }
+    });
+    return;
+  }
 
   window.SurvivorEngine.holdForCountdown();
 
@@ -4139,10 +4181,12 @@ function syncTutorialAudioStepUI(nudgeMessage = null) {
 
   clearTutorialVisualHighlights();
   const mode = state.currentMode;
+  const stepNum = state.tutorialStep + 1;
+  const isOriginal = state.visualMode === "original";
 
   if (mode === 1) {
     if (btnInlineReplay) btnInlineReplay.classList.add("tutorial-audio-pulse");
-    tutorialTitle.textContent = "3. 点击「听发音」重播单词";
+    tutorialTitle.textContent = `${stepNum}. 点击「听发音」重播单词`;
     if (!state.tutorialAudioTested) {
       tutorialDesc.innerHTML =
         "点击高亮的<strong>「听发音」</strong>按钮（或点击中文词 / 按键盘 <strong>Tab</strong> 键），即可随时反复听英文发音！先点一次听听看吧。";
@@ -4158,7 +4202,7 @@ function syncTutorialAudioStepUI(nudgeMessage = null) {
     }
   } else if (mode === 3) {
     if (btnReplayAudio) btnReplayAudio.classList.add("tutorial-audio-pulse");
-    tutorialTitle.textContent = "3. 盲听模式：点击大喇叭听发音";
+    tutorialTitle.textContent = `${stepNum}. 盲听模式：点击大喇叭听发音`;
     if (!state.tutorialAudioTested) {
       tutorialDesc.innerHTML =
         "<strong>纯听发音模式</strong>不会显示中文！请点击高亮的<strong>大喇叭按钮</strong>（或按键盘 <strong>Tab</strong> 键）听英文发音，再盲听拼写。先点一次听听看！";
@@ -4178,16 +4222,17 @@ function syncTutorialAudioStepUI(nudgeMessage = null) {
       if (playBtn) playBtn.classList.add("tutorial-audio-pulse");
     });
     if (btnInlineReplay) btnInlineReplay.classList.add("tutorial-audio-pulse");
-    tutorialTitle.textContent = "3. 听音 4 选 1：试听并选中选项";
+    tutorialTitle.textContent = `${stepNum}. 听音 4 选 1：试听并选中选项`;
     if (!state.tutorialAudioTested) {
       tutorialDesc.innerHTML =
-        "在<strong>听音 4 选 1</strong> 模式中，点卡片上的<strong>黄色喇叭 🔊</strong>，或直接按键盘 <strong>1–4</strong>（也可 <strong>← / →</strong>）即可试听并选中选项！先试听一个选项吧。";
+        "在<strong>听音 4 选 1</strong> 模式中，点卡片上的<strong>喇叭按钮 🔊</strong>，或直接按键盘 <strong>1–4</strong>（也可 <strong>← / →</strong>）即可试听并选中选项！先试听一个选项吧。";
       tutorialActionRow.innerHTML = nudgeMessage
         ? `<span class="tutorial-live-badge">💡 ${nudgeMessage}</span>`
-        : '<span class="tutorial-live-badge">🔊 按键盘 1–4 或点击黄色喇叭试听发音</span>';
+        : '<span class="tutorial-live-badge">🔊 按键盘 1–4 或点击喇叭按钮试听发音</span>';
     } else {
+      const submitPhrase = isOriginal ? "直接提交答案" : "直接提交开火";
       tutorialDesc.innerHTML =
-        "太棒了！键盘全程不用鼠标：按 <strong>1–4</strong> 听音并选中卡片，确认答案后按 <strong>空格 / Enter</strong> 即可直接提交开火（也可点击下方数字按钮）！";
+        `太棒了！键盘全程不用鼠标：按 <strong>1–4</strong> 听音并选中卡片，确认答案后按 <strong>空格 / Enter</strong> 即可${submitPhrase}（也可点击下方数字按钮）！`;
       tutorialActionRow.innerHTML =
         '<span class="tutorial-live-badge is-done">✅ 已体验试听（按 1–4 选卡 · 空格/Enter 提交）</span>' +
         '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">下一步 →</button>';
@@ -4284,18 +4329,41 @@ function advanceFromTutorialRushStep() {
 
 function renderTutorialStep() {
   if (!state.tutorialActive) return;
-  const steps = getTutorialStepsForMode(state.currentMode);
+  const isOriginal = state.visualMode === "original";
+  const steps = getTutorialStepsForMode(state.currentMode, state.visualMode);
   const stepIdx = state.tutorialStep;
+  const stepNum = stepIdx + 1;
   const stepId = steps[stepIdx];
   const modeShort = MODE_SHORT_NAMES[state.currentMode] || `模式 ${state.currentMode}`;
-  tutorialStepBadge.textContent = `新手教程（${modeShort}）${stepIdx + 1} / ${steps.length}`;
+  const prefixLabel = isOriginal ? "简洁教程" : "新手教程";
+  tutorialStepBadge.textContent = `${prefixLabel}（${modeShort}）${stepNum} / ${steps.length}`;
 
-  if (stepId === "hp") {
-    // Step 1: Character Health & Defense Line
+  if (stepId === "orig_timer") {
+    // Minimalist Step 1: 5-Minute Focus Timer & Anytime Finish
+    tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
+    clearTutorialVisualHighlights();
+    if (!state.currentQuestion || state.currentQuestion.en !== TUTORIAL_WORD.en) {
+      loadQuestion(TUTORIAL_WORD, { silent: true });
+    }
+    tutorialTitle.textContent = `${stepNum}. 5 分钟专注计时与随时结束`;
+    tutorialDesc.innerHTML =
+      "<strong>简洁模式</strong>没有游戏画面干扰，提供 <strong>5 分钟倒计时</strong> 纯净听写训练。想提前结束并查看结算与错题，可随时点击右上角<strong>「结束练习」</strong>按钮！";
+    tutorialActionRow.innerHTML =
+      '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">下一步 →</button>';
+    document.getElementById("btn-tutorial-next").onclick = () => {
+      playKeystrokeSound(false);
+      advanceTutorialStep();
+    };
+    const dividerEl = document.querySelector(".practice-divider") || dividerTimer;
+    requestAnimationFrame(() => {
+      positionSpotlightBox(getElementRectInGamePage(dividerEl, 10, 8), 14, "below");
+    });
+  } else if (stepId === "hp") {
+    // Step 1 (Zombie): Character Health & Defense Line
     tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
     clearTutorialVisualHighlights();
     window.SurvivorEngine.resetTutorialZombie();
-    tutorialTitle.textContent = "1. 看准角色生命值";
+    tutorialTitle.textContent = `${stepNum}. 看准角色生命值`;
     tutorialDesc.innerHTML =
       "这里是你的<strong>生命值（♥♥♥）</strong>。僵尸一旦冲过左侧的<strong>黄黑防线</strong>就会扣 1 颗心，红心归零即防线失守！";
     tutorialActionRow.innerHTML =
@@ -4308,11 +4376,11 @@ function renderTutorialStep() {
       positionSpotlightBox(getElementRectInGamePage(hudHp, 10, 7), 999, "below");
     });
   } else if (stepId === "zombie") {
-    // Step 2: Zombie Appearance & Lock-on Target
+    // Step 2 (Zombie): Zombie Appearance & Lock-on Target
     tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
     clearTutorialVisualHighlights();
     window.SurvivorEngine.resetTutorialZombie();
-    tutorialTitle.textContent = "2. 僵尸的出现与逼近";
+    tutorialTitle.textContent = `${stepNum}. 僵尸的出现与逼近`;
     tutorialDesc.innerHTML =
       "僵尸会从画面右侧不断出现并向防线逼近。身上带有<strong>黄色瞄准圈</strong>的，就是主角优先锁定的最近目标！";
     tutorialActionRow.innerHTML =
@@ -4325,10 +4393,10 @@ function renderTutorialStep() {
       positionSpotlightBox(getCanvasRegionRectInGamePage("zombie", 8), 22, "left-of");
     });
   } else if (stepId === "audio") {
-    // Step 3 (Modes 1, 3, 4): Interactive Hands-On Pronunciation Button Teaching
+    // Interactive Hands-On Pronunciation Button Teaching (Modes 1, 3, 4)
     tutorialOverlay.classList.add("interactive-step");
     tutorialOverlay.classList.remove("rush-interactive-step");
-    window.SurvivorEngine.resetTutorialZombie();
+    if (!isOriginal) window.SurvivorEngine.resetTutorialZombie();
     if (!state.currentQuestion || state.currentQuestion.en !== TUTORIAL_WORD.en) {
       loadQuestion(TUTORIAL_WORD, { silent: true });
     }
@@ -4338,14 +4406,14 @@ function renderTutorialStep() {
       positionSpotlightBox(cfg.rect, cfg.radius, cfg.placement);
     });
   } else if (stepId === "mode2_intro") {
-    // Step 3 (Mode 2): Translation-Only Mode Guidance (no audio button by design)
+    // Mode 2 Translation-Only Guidance (no audio button by design)
     tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
     clearTutorialVisualHighlights();
-    window.SurvivorEngine.resetTutorialZombie();
+    if (!isOriginal) window.SurvivorEngine.resetTutorialZombie();
     if (!state.currentQuestion || state.currentQuestion.en !== TUTORIAL_WORD.en) {
       loadQuestion(TUTORIAL_WORD, { silent: true });
     }
-    tutorialTitle.textContent = "3. 纯看中文模式：无发音提示";
+    tutorialTitle.textContent = `${stepNum}. 纯看中文模式：无发音提示`;
     tutorialDesc.innerHTML =
       "在<strong>纯看中文拼写</strong>模式中，题目只显示这里的中文翻译，<strong>没有英文发音按钮</strong>，专门考验你直接拼写英文单词的能力！";
     tutorialActionRow.innerHTML =
@@ -4358,7 +4426,7 @@ function renderTutorialStep() {
       positionSpotlightBox(getElementRectInGamePage(questionTextEl, 16, 8), 16, "above");
     });
   } else if (stepId === "rush") {
-    // Step 4: Interactive Hands-On Zombie Rush Penalty Experience
+    // Zombie Only: Interactive Hands-On Zombie Rush Penalty Experience
     tutorialOverlay.classList.add("interactive-step", "rush-interactive-step");
     if (!state.tutorialRushTriggered) {
       window.SurvivorEngine.resetTutorialZombie();
@@ -4374,35 +4442,44 @@ function renderTutorialStep() {
       positionSpotlightBox(getRushInteractiveArenaRect(), 16, getRushCardPlacement());
     });
   } else if (stepId === "skip") {
-    // Step 5: Skip Button Explanation (notes limit, rush penalty, and error recording)
+    // Skip Button Explanation (tailored separately for Minimalist vs Zombie Mode)
     tutorialOverlay.classList.remove("interactive-step", "rush-interactive-step");
     clearTutorialVisualHighlights();
-    window.SurvivorEngine.resetTutorialZombie();
+    if (!isOriginal) window.SurvivorEngine.resetTutorialZombie();
     const diffCfg = getActiveDifficultyConfig();
-    tutorialTitle.textContent = "5. 不会的词可点击「跳过」";
-    tutorialDesc.innerHTML =
-      `遇到实在不会的生词时，可点击题目旁的<strong>「跳过」</strong>切下一题（<strong>当前难度每局最多 ${diffCfg.skipLimit} 次</strong>）。注意：跳过不仅会让僵尸短暂暴走，还会<strong>记录为错误</strong>，并在结束结算与历史记录中列出供你复盘！`;
-    tutorialActionRow.innerHTML =
-      '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">去打倒第一只僵尸 →</button>';
+    tutorialTitle.textContent = `${stepNum}. 不会的词可点击「跳过」`;
+    if (isOriginal) {
+      tutorialDesc.innerHTML =
+        "遇到实在不会的生词时，可点击题目旁的<strong>「跳过」</strong>直接揭晓答案并切下一题。注意：跳过的词会<strong>自动记入错题与「待重写练习」</strong>，方便后续集中复习！";
+      tutorialActionRow.innerHTML =
+        '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">去试答第一道题 →</button>';
+    } else {
+      tutorialDesc.innerHTML =
+        `遇到实在不会的生词时，可点击题目旁的<strong>「跳过」</strong>切下一题（<strong>当前难度每局最多 ${diffCfg.skipLimit} 次</strong>）。注意：跳过不仅会让僵尸短暂暴走，还会<strong>记录为错误</strong>，并在结束结算与历史记录中列出供你复盘！`;
+      tutorialActionRow.innerHTML =
+        '<button id="btn-tutorial-next" class="primary-btn small-btn" type="button">去打倒第一只僵尸 →</button>';
+    }
     document.getElementById("btn-tutorial-next").onclick = () => {
       playKeystrokeSound(false);
       advanceTutorialStep();
     };
     requestAnimationFrame(() => {
-      positionSpotlightBox(getElementRectInGamePage(btnSkipQuestion, 10, 7), 999, "above");
+      positionSpotlightBox(getElementRectInGamePage(btnSkipQuestion, 10, 7), 999, "below");
     });
   } else if (stepId === "practice") {
-    // Step 6: Live Hand-Holding Kill of First Zombie (tailored to each mode!)
+    // Final Step: Live Hand-Holding Practice (tailored to Minimalist vs Zombie & each mode!)
     tutorialOverlay.classList.add("interactive-step");
     tutorialOverlay.classList.remove("rush-interactive-step");
     clearTutorialVisualHighlights();
-    window.SurvivorEngine.resetTutorialZombie();
+    if (!isOriginal) window.SurvivorEngine.resetTutorialZombie();
 
     if (!state.currentQuestion || state.currentQuestion.en !== TUTORIAL_WORD.en) {
       loadQuestion(TUTORIAL_WORD);
     }
 
-    tutorialTitle.textContent = "6. 手把手打倒第一只僵尸";
+    tutorialTitle.textContent = isOriginal
+      ? `${stepNum}. 手把手完成第一道练习`
+      : `${stepNum}. 手把手打倒第一只僵尸`;
     if (state.currentMode === 4) {
       state.mode4SelectedIndex = -1;
       updateMode4SelectionUI();
@@ -4417,35 +4494,38 @@ function renderTutorialStep() {
     }
 
     requestAnimationFrame(() => {
-      positionSpotlightBox(getElementRectInGamePage(practicePanel, 4, 4), 16, "above");
+      positionSpotlightBox(getElementRectInGamePage(practicePanel, 4, 4), 16, isOriginal ? "above" : "below");
     });
   }
 }
 
 function updateTutorialMode4PracticeGuidance(nudgeMessage = null) {
   if (!state.tutorialActive || getCurrentTutorialStepId() !== "practice" || state.currentMode !== 4) return;
+  const isOriginal = state.visualMode === "original";
   const correctIdx = state.mode4Options.findIndex((opt) => opt && opt.en === TUTORIAL_WORD.en);
   const correctNum = correctIdx >= 0 ? correctIdx + 1 : 1;
+  const actionVerb = isOriginal ? "提交完成练习" : "开火击杀";
 
   tutorialDesc.innerHTML =
-    `找到对应 <strong>「猫 (cat)」</strong> 的高亮卡片（数字 <strong>${correctNum}</strong>）：按键盘 <strong>${correctNum}</strong> 听发音并选中，再按 <strong>空格 / Enter</strong> 开火击杀（也可直接点击数字 ${correctNum}）！`;
+    `找到对应 <strong>「猫 (cat)」</strong> 的高亮卡片（数字 <strong>${correctNum}</strong>）：按键盘 <strong>${correctNum}</strong> 听发音并选中，再按 <strong>空格 / Enter</strong> ${actionVerb}（也可直接点击数字 ${correctNum}）！`;
 
   if (nudgeMessage) {
     tutorialActionRow.innerHTML = `<span class="tutorial-live-badge">💡 ${nudgeMessage}</span>`;
   } else if (state.mode4SelectedIndex === correctIdx && correctIdx >= 0) {
     tutorialActionRow.innerHTML =
-      `<span class="tutorial-live-badge is-done">🔥 已选中选项 ${correctNum}！现在按 空格 / Enter（或点数字 ${correctNum}）开火击杀</span>`;
+      `<span class="tutorial-live-badge is-done">✅ 已选中选项 ${correctNum}！现在按 空格 / Enter（或点数字 ${correctNum}）${actionVerb}</span>`;
   } else if (state.mode4SelectedIndex >= 0) {
     tutorialActionRow.innerHTML =
       `<span class="tutorial-live-badge">🎯 已选中选项 ${state.mode4SelectedIndex + 1}，请按 ${correctNum} 选中高亮卡片后再按 空格 / Enter</span>`;
   } else {
     tutorialActionRow.innerHTML =
-      `<span class="tutorial-live-badge">🎯 按键盘 ${correctNum} → 空格/Enter，或直接点数字 ${correctNum} 开火击杀</span>`;
+      `<span class="tutorial-live-badge">🎯 按键盘 ${correctNum} → 空格/Enter，或直接点数字 ${correctNum} ${actionVerb}</span>`;
   }
 }
 
 function updateTutorialTypingGuidance() {
   if (!state.tutorialActive || getCurrentTutorialStepId() !== "practice" || state.currentMode === 4) return;
+  const isOriginal = state.visualMode === "original";
   const word = state.targetText;
   const nextIdx = state.typedChars.length;
   const nextChar = word[nextIdx];
@@ -4457,13 +4537,15 @@ function updateTutorialTypingGuidance() {
         : state.currentMode === 1
         ? "（随时可点「听发音」或按 <strong>Tab</strong> 重听）"
         : "（触屏轻点下方轨道呼出键盘）";
+    const finishPhrase = isOriginal ? "拼完即完成第一道示范练习！" : "拼完立即开火击杀僵尸！";
     tutorialDesc.innerHTML =
-      `轮到你出手了！请按键盘依次输入 <strong>${word.split("").join(" → ")}</strong>${modeExtra}，拼完立即开火击杀僵尸！`;
+      `轮到你出手了！请按键盘依次输入 <strong>${word.split("").join(" → ")}</strong>${modeExtra}，${finishPhrase}`;
     tutorialActionRow.innerHTML =
       `<span class="tutorial-live-badge">⌨️ 下一个按键：<strong>${nextChar.toUpperCase()}</strong>（${nextIdx}/${word.length}）</span>`;
   } else {
-    tutorialActionRow.innerHTML =
-      '<span class="tutorial-live-badge">💥 发射！击杀第一只僵尸！</span>';
+    tutorialActionRow.innerHTML = isOriginal
+      ? '<span class="tutorial-live-badge is-done">🎉 拼写完成！</span>'
+      : '<span class="tutorial-live-badge">💥 发射！击杀第一只僵尸！</span>';
   }
 
   // Show faint ghost letter in active slot during tutorial practice step so player never gets stuck
@@ -4557,7 +4639,7 @@ function updateNavigationUI() {
     }
     requestAnimationFrame(() => {
       centerActiveSlot(true);
-      if (state.tutorialActive && !isOriginal) renderTutorialStep();
+      if (state.tutorialActive) renderTutorialStep();
     });
   } else if (currentPage === "page-settings") {
     cancelCountdown();
@@ -5201,7 +5283,7 @@ function startGameMode(mode, options = {}) {
   const isRewrite = state.practiceTarget === "rewrite";
   const diffCfg = getActiveDifficultyConfig();
   const shouldRunTutorial =
-    !isOriginal && !isRewrite && (Boolean(options.forceTutorial) || !hasCompletedTutorial(mode));
+    !isRewrite && (Boolean(options.forceTutorial) || !hasCompletedTutorial(mode, state.visualMode));
 
   cancelCountdown();
   if (nextQuestionTimerId) {
@@ -5282,11 +5364,16 @@ function startGameMode(mode, options = {}) {
 
   if (isOriginal) {
     window.SurvivorEngine.stop();
-    tutorialOverlay.classList.add("hidden");
-    loadQuestion(null, { silent: true });
-    runStartCountdown(() => {
-      replayCurrentQuestionAudio();
-    });
+    if (shouldRunTutorial) {
+      loadQuestion(TUTORIAL_WORD, { silent: true });
+      startTutorial();
+    } else {
+      tutorialOverlay.classList.add("hidden");
+      loadQuestion(null, { silent: true });
+      runStartCountdown(() => {
+        replayCurrentQuestionAudio();
+      });
+    }
     return;
   }
 
@@ -5395,12 +5482,14 @@ function handleQuestionComplete() {
   }
 
   if (state.tutorialActive && getCurrentTutorialStepId() === "practice") {
-    // Celebrate killing the very first tutorial zombie, then launch 3-2-1 countdown & real wave!
+    // Celebrate completing the practice word, then launch 3-2-1 countdown & real run!
     tutorialActionRow.innerHTML =
-      '<span class="tutorial-live-badge">🎉 击杀成功！准备正式倒数开战...</span>';
+      state.visualMode === "original"
+        ? '<span class="tutorial-live-badge is-done">🎉 示范完成！准备倒数开始正式练习...</span>'
+        : '<span class="tutorial-live-badge">🎉 击杀成功！准备正式倒数开战...</span>';
     setTimeout(() => {
       endTutorial(true);
-    }, 900);
+    }, 850);
     return;
   }
 
@@ -6390,10 +6479,14 @@ btnResumeFromSettings.addEventListener("click", () => {
 
 btnReplayTutorial.addEventListener("click", () => {
   playKeystrokeSound(false);
-  resetAllTutorials();
+  // Preserve the player's current visualMode (Original Mode replays Minimalist tutorial & stays in Original Mode!)
+  const inSessionOrModes =
+    state.history.includes("page-game") || state.history.includes("page-modes");
+  const targetVisualMode = inSessionOrModes ? state.visualMode : state.visualMode || "game";
+  resetTutorialsForVisualMode(targetVisualMode);
   state.practiceTarget = "normal";
   state.rewriteCustomWords = null;
-  state.visualMode = "game";
+  state.visualMode = targetVisualMode;
   syncVisualModeUI();
   const modeToRun = state.history.includes("page-game") ? state.currentMode : 1;
   state.history = ["page-home", "page-visual-mode", "page-modes"];
