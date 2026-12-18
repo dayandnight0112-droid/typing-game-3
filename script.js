@@ -3498,9 +3498,30 @@ function isTutorialInteractiveStep() {
   return stepId === "audio" || stepId === "rush" || stepId === "practice";
 }
 
+function getTutorialLockedMode4Index() {
+  if (!state.tutorialActive || state.currentMode !== 4 || !state.currentQuestion) return -1;
+  const stepId = getCurrentTutorialStepId();
+  if (stepId === "rush") {
+    return state.mode4Options.findIndex((opt) => opt && opt.en !== state.currentQuestion.en);
+  }
+  if (stepId === "practice") {
+    return state.mode4Options.findIndex((opt) => opt && opt.en === TUTORIAL_WORD.en);
+  }
+  return -1;
+}
+
+function applyMode4TutorialBlurLock(targetIdx) {
+  choiceCards.forEach((card, index) => {
+    const isDimmed = targetIdx >= 0 && index !== targetIdx;
+    card.classList.toggle("tutorial-dimmed", isDimmed);
+    card.setAttribute("aria-disabled", isDimmed ? "true" : "false");
+  });
+}
+
 function clearTutorialVisualHighlights() {
   choiceCards.forEach((c) => {
-    c.classList.remove("tutorial-target", "tutorial-wrong-target");
+    c.classList.remove("tutorial-target", "tutorial-wrong-target", "tutorial-dimmed");
+    c.removeAttribute("aria-disabled");
     const playBtn = c.querySelector(".play-choice-btn");
     if (playBtn) playBtn.classList.remove("tutorial-audio-pulse");
   });
@@ -3533,8 +3554,15 @@ function positionSpotlightBox(rect, borderRadius = 16, cardPlacement = "below") 
   if (cardPlacement === "top-center") {
     cardLeft = Math.max(12, Math.min(pageRect.width - cardW - 12, (pageRect.width - cardW) / 2));
     cardTop = Math.max(8, top + 8);
+  } else if (cardPlacement === "bottom-center") {
+    cardLeft = Math.max(12, Math.min(pageRect.width - cardW - 12, (pageRect.width - cardW) / 2));
+    cardTop = Math.max(12, pageRect.height - cardH - 16);
   } else if (cardPlacement === "above") {
-    cardTop = Math.max(12, top - cardH - 14);
+    cardTop = top - cardH - 14;
+    // Flip cleanly below when there isn't enough room above (e.g. full-screen top practice panel)
+    if (cardTop < 12) {
+      cardTop = Math.min(pageRect.height - cardH - 12, top + height + 16);
+    }
   } else if (cardPlacement === "left-of") {
     cardLeft = Math.max(12, left - cardW - 16);
     cardTop = Math.max(14, Math.min(pageRect.height - cardH - 14, top + height / 2 - cardH / 2));
@@ -3561,12 +3589,18 @@ function getRushInteractiveArenaRect() {
   const panelRect = practicePanel.getBoundingClientRect();
   const left = Math.min(stageRect.left, panelRect.left) - pageRect.left - 3;
   const right = Math.max(stageRect.right, panelRect.right) - pageRect.left + 3;
+  const top = Math.min(stageRect.top, panelRect.top) - pageRect.top - 3;
+  const bottom = Math.max(stageRect.bottom, panelRect.bottom) - pageRect.top + 3;
   return {
     left,
-    top: stageRect.top - pageRect.top - 3,
+    top,
     width: right - left,
-    height: panelRect.bottom - stageRect.top + 6
+    height: bottom - top
   };
+}
+
+function getRushCardPlacement() {
+  return document.body.classList.contains("fullscreen-zombie-game") ? "bottom-center" : "top-center";
 }
 
 function getElementRectInGamePage(el, padX = 8, padY = 6) {
@@ -4189,10 +4223,11 @@ function syncTutorialRushStepUI(nudgeMessage = null) {
 
   let suggestedWrongNum = 1;
   if (state.currentMode === 4 && state.currentQuestion) {
-    const wrongIdx = state.mode4Options.findIndex((opt) => opt.en !== state.currentQuestion.en);
+    const wrongIdx = getTutorialLockedMode4Index();
     if (wrongIdx >= 0) {
       suggestedWrongNum = wrongIdx + 1;
       choiceCards[wrongIdx].classList.add("tutorial-wrong-target");
+      applyMode4TutorialBlurLock(wrongIdx);
     }
   }
 
@@ -4236,7 +4271,7 @@ function triggerTutorialRushExperience() {
   }
   syncTutorialRushStepUI();
   requestAnimationFrame(() => {
-    positionSpotlightBox(getRushInteractiveArenaRect(), 16, "top-center");
+    positionSpotlightBox(getRushInteractiveArenaRect(), 16, getRushCardPlacement());
   });
 }
 
@@ -4336,7 +4371,7 @@ function renderTutorialStep() {
     }
     syncTutorialRushStepUI();
     requestAnimationFrame(() => {
-      positionSpotlightBox(getRushInteractiveArenaRect(), 16, "top-center");
+      positionSpotlightBox(getRushInteractiveArenaRect(), 16, getRushCardPlacement());
     });
   } else if (stepId === "skip") {
     // Step 5: Skip Button Explanation (notes limit, rush penalty, and error recording)
@@ -4371,10 +4406,11 @@ function renderTutorialStep() {
     if (state.currentMode === 4) {
       state.mode4SelectedIndex = -1;
       updateMode4SelectionUI();
+      const correctIdx = getTutorialLockedMode4Index();
       choiceCards.forEach((card, index) => {
-        const option = state.mode4Options[index];
-        card.classList.toggle("tutorial-target", Boolean(option && option.en === TUTORIAL_WORD.en));
+        card.classList.toggle("tutorial-target", index === correctIdx);
       });
+      applyMode4TutorialBlurLock(correctIdx);
       updateTutorialMode4PracticeGuidance();
     } else {
       updateTutorialTypingGuidance();
@@ -6013,6 +6049,19 @@ function selectMode4Option(index, options = {}) {
   const option = state.mode4Options[index];
   if (!option) return;
 
+  // Safety lock in Mode 4 tutorial (Rush & Practice steps): blur & lock non-target choices
+  const lockedIdx = getTutorialLockedMode4Index();
+  if (lockedIdx >= 0 && index !== lockedIdx) {
+    playKeystrokeSound(false);
+    const stepId = getCurrentTutorialStepId();
+    if (stepId === "rush") {
+      syncTutorialRushStepUI(`其他选项已锁定，请直接选红色高亮的卡片（数字 ${lockedIdx + 1}）触发暴走！`);
+    } else if (stepId === "practice") {
+      updateTutorialMode4PracticeGuidance(`其他选项已锁定，请直接按高亮卡片的数字 ${lockedIdx + 1}！`);
+    }
+    return;
+  }
+
   if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === "function") {
     document.activeElement.blur();
   }
@@ -6049,6 +6098,19 @@ function submitMode4Choice(index) {
 
   if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === "function") {
     document.activeElement.blur();
+  }
+
+  // Safety lock in Mode 4 tutorial (Rush & Practice steps)
+  const lockedIdx = getTutorialLockedMode4Index();
+  if (lockedIdx >= 0 && index !== lockedIdx) {
+    playKeystrokeSound(false);
+    const stepId = getCurrentTutorialStepId();
+    if (stepId === "rush") {
+      syncTutorialRushStepUI(`其他选项已锁定，请直接选红色高亮的卡片（数字 ${lockedIdx + 1}）触发暴走！`);
+    } else if (stepId === "practice") {
+      updateTutorialMode4PracticeGuidance(`其他选项已锁定，请直接选高亮卡片（数字 ${lockedIdx + 1}）开火击杀！`);
+    }
+    return;
   }
 
   state.mode4SelectedIndex = index;
@@ -6110,8 +6172,10 @@ function setupMode4Choices(correctQuestion) {
   state.mode4Options = shuffleArray([correctQuestion, ...pickedDistractors]);
   state.mode4SelectedIndex = -1;
 
+  const lockedIdx = getTutorialLockedMode4Index();
   choiceCards.forEach((card, index) => {
-    card.classList.remove("correct", "wrong", "is-selected", "tutorial-target", "tutorial-wrong-target");
+    card.classList.remove("correct", "wrong", "is-selected", "tutorial-target", "tutorial-wrong-target", "tutorial-dimmed");
+    card.removeAttribute("aria-disabled");
     const option = state.mode4Options[index];
     preloadEnglishWordAudio(option.en);
     const playBtn = card.querySelector(".play-choice-btn");
@@ -6132,6 +6196,10 @@ function setupMode4Choices(correctQuestion) {
       submitMode4Choice(index);
     };
   });
+
+  if (lockedIdx >= 0) {
+    applyMode4TutorialBlurLock(lockedIdx);
+  }
 
   updateMode4SelectionUI();
 }
@@ -6575,6 +6643,11 @@ window.addEventListener("keydown", (e) => {
     }
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       e.preventDefault();
+      const lockedIdx = getTutorialLockedMode4Index();
+      if (lockedIdx >= 0) {
+        selectMode4Option(lockedIdx, { speak: true });
+        return;
+      }
       const count = state.mode4Options.length || 4;
       const nextIdx =
         state.mode4SelectedIndex < 0
