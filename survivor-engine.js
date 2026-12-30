@@ -153,6 +153,34 @@
   preloadCharacterLayers(resolveCharacterLayerUrls("tumbler_eduhero")?.urls);
 
   // -----------------------------------------------------------------------
+  // Custom 3D Tumbler Zombie Sprite Catalog (All Non-Boss Zombies + Helmet Debris)
+  // Lazy-preloaded when entering Zombie Mode (0 KB downloaded on Home / Minimalist Mode)
+  // -----------------------------------------------------------------------
+  const ZOMBIE_SPRITE_BASE = "assets/zombies/";
+  const ZOMBIE_SPRITE_CATALOG = {
+    normal:           { src: `${ZOMBIE_SPRITE_BASE}normal.png`,           drawH: 56 },
+    cone:             { src: `${ZOMBIE_SPRITE_BASE}cone.png`,             drawH: 68 },
+    helmet:           { src: `${ZOMBIE_SPRITE_BASE}helmet.png`,           drawH: 66 },
+    brute:            { src: `${ZOMBIE_SPRITE_BASE}brute.png`,            drawH: 66 },
+    football_armored: { src: `${ZOMBIE_SPRITE_BASE}football_armored.png?v=2`, drawH: 68 },
+    football_broken:  { src: `${ZOMBIE_SPRITE_BASE}football_broken.png?v=2`,  drawH: 64 },
+    football_helmet:  { src: `${ZOMBIE_SPRITE_BASE}football_helmet.png?v=2`,  drawH: 34 }
+  };
+
+  function getZombieSpriteEntry(key) {
+    const spec = ZOMBIE_SPRITE_CATALOG[key];
+    if (!spec) return null;
+    const entry = getCachedCharacterImage(spec.src);
+    return entry ? { ...entry, drawH: spec.drawH } : null;
+  }
+
+  function preloadZombieSprites() {
+    Object.values(ZOMBIE_SPRITE_CATALOG).forEach((spec) => {
+      if (spec && spec.src) getCachedCharacterImage(spec.src);
+    });
+  }
+
+  // -----------------------------------------------------------------------
   // In-Game Battlefield Background Catalog (5 Painted Stage Maps + Flowing Ocean FX)
   // Switches once every 10 stages, starting with the grassland highway map (Stage 1-10).
   // Bottom foreground scenery is cropped off so the asphalt road stays wide & roomy
@@ -1608,9 +1636,21 @@
   }
 
   // -----------------------------------------------------------------------
-  // Draw Survivor.io Style Zombie (4 variants + Frozen Ice Cube Overlay)
+  // Draw Tumbler Zombie Football Helmet (uses custom 3D sprite with vector fallback)
   // -----------------------------------------------------------------------
   function drawFootballHelmet(ctx, x, y, scale = 1, cracked = false) {
+    const sprite = getZombieSpriteEntry("football_helmet");
+    if (sprite && sprite.loaded && sprite.img.naturalWidth > 0) {
+      const h = sprite.drawH;
+      const w = h * (sprite.img.naturalWidth / sprite.img.naturalHeight);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(scale, scale);
+      ctx.drawImage(sprite.img, -w / 2, -h / 2, w, h);
+      ctx.restore();
+      return;
+    }
+
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(scale, scale);
@@ -2212,6 +2252,124 @@
 
   // -----------------------------------------------------------------------
   function drawZombieSprite(ctx, z, time, isRushing, scale, isFrozen = false) {
+    const spriteKey =
+      z.type === "football"
+        ? z.armorBroken
+          ? "football_broken"
+          : "football_armored"
+        : ZOMBIE_SPRITE_CATALOG[z.type]
+        ? z.type
+        : "normal";
+    const spriteEntry = getZombieSpriteEntry(spriteKey);
+
+    if (spriteEntry && spriteEntry.loaded && spriteEntry.img.naturalWidth > 0) {
+      const img = spriteEntry.img;
+      const drawH = spriteEntry.drawH;
+      const drawW = drawH * (img.naturalWidth / img.naturalHeight);
+      const freq = isRushing ? 13.5 : z.type === "football" ? 6.8 : 5.6;
+      const wobble = isFrozen ? 0 : Math.sin(time * freq + z.phase) * (isRushing ? 0.15 : 0.105);
+      const hop = isFrozen ? 0 : Math.abs(Math.sin(time * freq + z.phase)) * (isRushing ? 3.2 : 1.6);
+      const baseBottomY = 24;
+      const topY = baseBottomY - drawH;
+
+      ctx.save();
+      ctx.translate(z.x, z.y);
+      ctx.scale(scale, scale);
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+
+      // Ground Oval Shadow directly beneath rounded tumbler bottom
+      ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+      ctx.beginPath();
+      ctx.ellipse(0, baseBottomY + 1, Math.max(15, drawW * 0.42), 5.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Authentic Roly-Poly Tumbler Rock pivoting cleanly around the rounded base bottom
+      ctx.save();
+      ctx.translate(0, baseBottomY);
+      ctx.rotate(wobble);
+      ctx.translate(0, -baseBottomY - hop);
+      ctx.drawImage(img, -drawW / 2, topY, drawW, drawH);
+
+      // Brief bright white hit flash on armored hit
+      if (z.hurtFlash > 0) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(0.62, z.hurtFlash * 2.4);
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.ellipse(0, topY + drawH * 0.52, drawW * 0.46, drawH * 0.46, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // Compact Multi-HP Pip Bar for Elites (2 pips -> 1 pip cleanly above helmet/head)
+      if ((z.maxHp || 1) > 1) {
+        const pipCount = z.maxHp;
+        const pipW = 11;
+        const pipGap = 3.5;
+        const totalW = pipCount * pipW + (pipCount - 1) * pipGap;
+        const startX = -totalW / 2;
+        const barY = topY - 10;
+        for (let p = 0; p < pipCount; p++) {
+          const filled = p < (z.hp || 0);
+          ctx.fillStyle = filled ? (p === 1 ? "#facc15" : "#ef4444") : "rgba(15, 23, 42, 0.65)";
+          ctx.strokeStyle = "#111111";
+          ctx.lineWidth = 1.6;
+          roundRectPath(ctx, startX + p * (pipW + pipGap), barY, pipW, 5.2, 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+
+      // Lock-on target reticle if nearest zombie
+      if (z.isTargeted) {
+        ctx.strokeStyle = "rgba(250, 204, 21, 0.92)";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, baseBottomY - drawH * 0.45, Math.max(22, drawW * 0.56), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Semi-transparent Bold-Outlined Ice Block when Frozen
+      if (isFrozen) {
+        const iceW = drawW * 1.18;
+        const iceH = drawH + 8;
+        const iceX = -iceW / 2;
+        const iceY = topY - 4;
+        ctx.fillStyle = "rgba(103, 232, 249, 0.52)";
+        ctx.strokeStyle = "#0284c7";
+        ctx.lineWidth = 3;
+        roundRectPath(ctx, iceX, iceY, iceW, iceH, 10);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "rgba(255, 255, 255, 0.52)";
+        ctx.beginPath();
+        ctx.moveTo(iceX + iceW * 0.18, iceY + 4);
+        ctx.lineTo(iceX + iceW * 0.42, iceY + 4);
+        ctx.lineTo(iceX + iceW * 0.16, iceY + iceH * 0.56);
+        ctx.lineTo(iceX + iceW * 0.06, iceY + iceH * 0.36);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Rush Alert "!" (suppressed while frozen solid)
+      if (isRushing && !isFrozen) {
+        const alertY = topY - ((z.maxHp || 1) > 1 ? 16 : 6);
+        ctx.fillStyle = "#ef4444";
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 3.6;
+        ctx.font = "900 19px sans-serif";
+        ctx.textAlign = "center";
+        ctx.strokeText("!", 0, alertY);
+        ctx.fillText("!", 0, alertY);
+      }
+
+      ctx.restore();
+      return;
+    }
+
+    // Automatic vector fallback while sprite PNGs finish warming up on first frame
     const zScale =
       scale * (z.type === "football" ? 1.12 : z.type === "brute" ? 1.18 : 1.0);
     const freq = isRushing ? 16 : z.type === "football" ? 8.6 : 7.2;
@@ -3011,7 +3169,8 @@
         this.setupStage(1, { showBanner: true, spawnImmediately: true });
       }
 
-      // Lazy-load only current stage map (+ warm next stage) when entering Zombie Mode
+      // Lazy-load only current stage map (+ warm next stage) & custom zombie sprites when entering Zombie Mode
+      preloadZombieSprites();
       const initialBg = this.getActiveBattleBg();
       if (initialBg) getBattleBgEntry(initialBg);
       preloadBattleBgForStage(this.stage);
@@ -3308,6 +3467,7 @@
         type = eliteSpec.id;
       } else {
         const pool = ["normal", "normal", "cone"];
+        if (this.stage >= 2) pool.push("helmet");
         if (this.stage >= 4) pool.push("brute");
         type = pool[Math.floor(Math.random() * pool.length)];
       }
@@ -3524,13 +3684,13 @@
           this.flyingDebris.push({
             kind: "football_helmet",
             x: target.x,
-            y: target.y - 24 * m.entityScale,
-            vx: 55 + Math.random() * 40,
-            vy: -165 - Math.random() * 35,
+            y: target.y - 30 * m.entityScale,
+            vx: 60 + Math.random() * 40,
+            vy: -175 - Math.random() * 35,
             rot: 0,
             vrot: 8.5,
-            life: 0.72,
-            maxLife: 0.72,
+            life: 0.85,
+            maxLife: 0.85,
             scale: m.entityScale
           });
         }

@@ -112,7 +112,7 @@ const DIFFICULTY_PRESETS = {
     freezeWrongPenaltySec: 0,
     eliteStartStage: 5,
     eliteScale: 0.5,
-    eliteHp: 1,
+    eliteHp: 2,
     bossHpScale: 0.7,
     consecutiveWrongPenaltyCount: 0,
     skipLimit: 8,
